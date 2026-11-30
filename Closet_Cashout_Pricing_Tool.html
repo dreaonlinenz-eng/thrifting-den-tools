@@ -2024,6 +2024,16 @@ function fmtDateNice(iso){
   return d.toLocaleDateString('en-NZ',{day:'numeric',month:'long',year:'numeric'});
 }
 function escHtml(s){return String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
+// Label for the Stored tag on the Purchase Sheet, e.g. "STORED MERINO 4".
+// Uses the box the item was filed into; otherwise the category's currently open box
+// (only when the Stored Boxes folder is connected, so the number is known to be right).
+function storedLabel(it){
+  let n=null;
+  const m=it.filedTo && /Box (\d+)\.csv$/.exec(it.filedTo);
+  if(m) n=m[1];
+  else if(boxState.dir && !boxState.needsPermission) n=boxNum(it.storage);
+  return ('Stored '+it.storage+(n?' '+n:'')).toUpperCase();
+}
 $('sheetbtn').addEventListener('click',()=>{
   if(!list.length){ alert('Add some items to the list first.'); return; }
   const payoutType = $('payout').value==='credit' ? 'Store Credit' : 'Bank Transfer (Cash)';
@@ -2044,7 +2054,7 @@ $('sheetbtn').addEventListener('click',()=>{
     if(isStored) storedCount++;
     const rowStyle = !isAcc ? ' class="notacc"' : (isStored ? ' class="stored"' : '');
     const statusTag = !isAcc ? ' <span class="tag-no">Not accepted</span>'
-                    : (isStored ? ' <span class="tag-stored">Stored &middot; '+escHtml(it.storage)+'</span>' : '');
+                    : (isStored ? ' <span class="tag-stored">'+escHtml(storedLabel(it))+'</span>' : '');
     return `<tr${rowStyle}>
       <td class="item">${escHtml(itemName)}${statusTag}</td>
       <td>${condCell}</td>
