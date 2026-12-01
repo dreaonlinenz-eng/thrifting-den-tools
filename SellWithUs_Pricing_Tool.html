@@ -1110,7 +1110,6 @@ function refresh(){
       if(scaled > r.price) ttPrice = scaled;   // only show if it's genuinely higher
       if(ttPrice) ttWhy='Sells through at <strong>'+tt.fr+'%</strong> full price over <strong>'+tt.tn+'</strong> sales — room to push';
     }
-    if(ttPrice!=null && rrp30Price!=null && ttPrice<=rrp30Price){ ttPrice=null; ttWhy=''; }   // Try This only shows if it beats the 30% off RRP price
     if(ttPrice!=null){ ttCostObj = costFor(ttPrice); }
     // expose Try This on current so it can be added to the list
     if(current){ current.tryPrice = ttPrice; current.tryCost = ttCostObj?ttCostObj.cost:null; current.tryRate = ttCostObj?ttCostObj.rate:null; }
