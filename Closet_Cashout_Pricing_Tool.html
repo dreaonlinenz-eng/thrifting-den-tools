@@ -257,7 +257,7 @@ datalist{position:absolute}
       </div>
     </div>
     <div class="grid" style="margin-top:14px">
-      <div>
+      <div style="display:none">
         <label for="accepted">Item status</label>
         <select id="accepted">
           <option value="yes">Accepted</option>
@@ -427,6 +427,7 @@ const ACCEPTED_BRANDS = (function(){
 })();
 PRICING_DATA.styles.forEach(s=>{const o=document.createElement('option');o.value=s;o.textContent=s;$('style').appendChild(o);});
 Object.keys(PRICING_DATA.cond).forEach((c,i)=>{const o=document.createElement('option');o.value=c;o.textContent=c;if(c==='EUC')o.selected=true;$('cond').appendChild(o);});
+(function(){ const o=document.createElement('option'); o.value='Not Accepted'; o.textContent='Not Accepted'; $('cond').appendChild(o); })();
 ['NB','0-3m','3-6m','6-12m','12-18m','18-24m','1y','2y','3y','4y','5y','6y','7y','8y'].forEach(s=>{const o=document.createElement('option');o.value=s;$('sizelist').appendChild(o);});
 
 // ---- sub-style: only shown for styles that have them in the data ----
@@ -508,6 +509,13 @@ function syncSetMode(){
 }
 function renderSetRows(){
   const host=$('setRows');
+  // keep keyboard focus on the same dropdown after the rows are rebuilt (so letter-typing keeps cycling and Tab moves on)
+  let keepFocus=null;
+  const ae=document.activeElement;
+  if(ae && ae.closest && ae.closest('#setRows') && ae.dataset && ae.dataset.k){
+    const row=ae.closest('.setrow');
+    keepFocus={i:Array.prototype.indexOf.call(host.children,row), k:ae.dataset.k};
+  }
   host.innerHTML='';
   const styles=(PRICING_DATA.styles||[]).filter(s=>!isSetStyle(s));
   const conds=Object.keys(PRICING_DATA.cond);
@@ -540,6 +548,11 @@ function renderSetRows(){
   });
   $('addSetRow').disabled=setComps.length>=MAX_SET_PIECES;
   $('setCount').textContent=setComps.length+' of '+MAX_SET_PIECES+' pieces';
+  if(keepFocus && keepFocus.i>=0){
+    const rw=host.children[keepFocus.i];
+    const el=rw && rw.querySelector('[data-k="'+keepFocus.k+'"]');
+    if(el) el.focus();
+  }
 }
 $('addSetRow').addEventListener('click',()=>{
   if(setComps.length>=MAX_SET_PIECES) return;
@@ -1044,7 +1057,7 @@ function refresh(){
   const substyle=$('substyle').value;
   const payout=$('payout').value;              // batch-level (cash/credit)
   const tog=$('tog').value;
-  const accepted=$('accepted').value;          // yes / no
+  const accepted=(cond==='Not Accepted')?'no':'yes';          // Not Accepted is now a Condition option
   const el=$('result');
   // Empty / incomplete form: bail out before any price lookup.
   const isSet=isSetStyle(style);
@@ -1390,6 +1403,7 @@ function startEdit(i){
   $('fire').checked=!!it.fireLabel; $('fireColour').value=it.fireLabel||'white';
   refreshFireOption();
   $('cond').value=it.cond;
+  if(it.accepted==='no') $('cond').value='Not Accepted';
   $('size').value=it.size||'';
   lastSizeForTags=it.size||'';
   sizeTags=(it.sizeTags||[]).slice();
