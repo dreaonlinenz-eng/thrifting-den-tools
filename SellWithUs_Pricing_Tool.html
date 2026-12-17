@@ -165,6 +165,10 @@ datalist{position:absolute}
         <label for="substyle">Sub-style <span style="font-weight:500;text-transform:none;letter-spacing:0;color:var(--muted)">(optional)</span></label>
         <select id="substyle"><option value="">Any / not sure</option></select>
       </div>
+      <div class="substyle-wrap" id="knitmerWrap">
+        <label for="knitmer">Knitwear / Merino <span style="font-weight:500;text-transform:none;letter-spacing:0;color:var(--muted)">(leave blank if neither)</span></label>
+        <select id="knitmer"><option value="">Neither</option><option value="Knitwear">Knitwear</option><option value="Merino">Merino</option></select>
+      </div>
       <div class="substyle-wrap" id="togWrap">
         <label for="tog">Tog / weight <span style="font-weight:500;text-transform:none;letter-spacing:0;color:var(--muted)">(optional)</span></label>
         <select id="tog"><option value="">Not stated</option></select>
@@ -365,8 +369,36 @@ const ACCEPTED_BRANDS = Object.values(PRICING_DATA.brand_rates||{})
 // styles, so fold them in here. A thin sub-style falls back to the whole pool.
 const MERGED_STYLES={
   'Bodysuit':{from:{'LS Bodysuit':'Long Sleeve','SS Bodysuit':'Short Sleeve'}, subs:['Long Sleeve','Short Sleeve','Kimono','Singletsuit']},
-  'Top':     {from:{'SS Top':'Short Sleeve','LS Top':'Long Sleeve'},           subs:['Short Sleeve','Long Sleeve','Singlet/Tank','Shirt/Blouse']}
+  'Top':     {from:{'SS Top':'Short Sleeve','LS Top':'Long Sleeve'},           subs:['Short Sleeve','Long Sleeve','Singlet/Tank','Shirt/Blouse','Cardigan','Jumper']}
 };
+// ---- Dec 2026: Knitwear / Merino is its own pick, not a style ----
+// The pricing tables key fabric items as '<Fabric> <Style>' (e.g. 'Merino Bodysuit',
+// 'Knitwear Pants/Leggings'). The form shows Style and Knitwear/Merino separately and
+// joins them for lookups; saved items keep the joined name (e.g. 'Merino Top').
+const FABRIC_TYPES=['Merino','Knitwear'];
+const NO_FABRIC_STYLES=['Matching Set','Bundle','Wondersuit'];
+const MERINO_ONLY_BRANDS=['merino kids','merino country','mokopuna merino','babu','woolbabe','little flock of horrors','superfit','dimples','north south merino'];
+function joinFabric(style,fab){
+  return (fab && style && NO_FABRIC_STYLES.indexOf(style)<0 && !isSetStyle(style)) ? fab+' '+style : style;
+}
+function splitFabric(style){
+  for(const f of FABRIC_TYPES){ if(style && style.startsWith(f+' ')) return [f, style.slice(f.length+1)]; }
+  return ['',style];
+}
+// Old (pre-Dec 2026) styles that don't follow the '<Fabric> <Style>' pattern
+const OLD_FABRIC_STYLES={'Merino Legging':['Merino','Pants/Leggings','Leggings'],'Merino Sweatshirt/Jumper':['Merino','Top','Jumper']};
+const OLD_KNIT_SUBS={'Cardigan':['Top','Cardigan'],'Jersey/Jumper':['Top','Jumper'],'Top':['Top',''],'Vest':['Jacket','Vest'],
+  'Dress':['Dress',''],'Matching Set':['Matching Set',''],'Onesie':['Zipsuit/Onesie','Onesie'],'Overalls':['Overalls',''],
+  'Romper':['Romper',''],'Shorts/Skirts':['Shorts',''],'Pants':['Pants/Leggings','Pants'],'Bodysuit':['Bodysuit','']};
+// A saved item's style (old or new) -> [style, knitwear/merino, sub-style] for the form
+function splitItemStyle(style,substyle){
+  if(OLD_FABRIC_STYLES[style]){ const [f,s,ss]=OLD_FABRIC_STYLES[style]; return [s,f,substyle||ss]; }
+  if(style==='Knitwear'){ const m=OLD_KNIT_SUBS[substyle]||['Top',substyle||'']; return [m[0],'Knitwear',m[1]]; }
+  let [f,s]=splitFabric(style);
+  [s,substyle]=legacyStyle(s,substyle);
+  if(s==='Top' && substyle==='Singlet') substyle='Singlet/Tank';
+  return [s,f,substyle];
+}
 const FIXED_SUBS={
   'Dress':['Long Sleeve','Short Sleeve','Pinafore','Tulle'],
   'Swimwear':['Swimsuit','Swim Set','Swim Separates']
@@ -380,7 +412,7 @@ function legacyStyle(style,substyle){
 (function normaliseMergedStyles(){
   const old=new Set(); Object.values(MERGED_STYLES).forEach(m=>Object.keys(m.from).forEach(s=>old.add(s)));
   const hadOldTop=(PRICING_DATA.styles||[]).some(s=>s==='SS Top'||s==='LS Top');
-  const st=(PRICING_DATA.styles||[]).filter(s=>!old.has(s));
+  const st=(PRICING_DATA.styles||[]).filter(s=>!old.has(s) && s!=='Knitwear' && !splitFabric(s)[0] && !OLD_FABRIC_STYLES[s]);
   Object.keys(MERGED_STYLES).forEach(s=>{ if(st.indexOf(s)<0) st.push(s); });
   st.sort((a,b)=>a.toLowerCase().localeCompare(b.toLowerCase()));
   PRICING_DATA.styles=st;
@@ -405,6 +437,7 @@ function legacyStyle(style,substyle){
     });
   }
 })();
+$('knitmer').addEventListener('change',()=>refresh());
 PRICING_DATA.styles.forEach(s=>{const o=document.createElement('option');o.value=s;o.textContent=s;$('style').appendChild(o);});
 Object.keys(PRICING_DATA.cond).forEach((c,i)=>{const o=document.createElement('option');o.value=c;o.textContent=c;if(c==='EUC')o.selected=true;$('cond').appendChild(o);});
 ['NB','0-3m','3-6m','6-12m','12-18m','18-24m','1y','2y','3y','4y','5y','6y','7y','8y'].forEach(s=>{const o=document.createElement('option');o.value=s;$('sizelist').appendChild(o);});
@@ -423,6 +456,9 @@ function refreshSubstyleOptions(){
     wrap.classList.remove('show');
     sel.value='';
   }
+  const kw=$('knitmerWrap');
+  if(style && !isSetStyle(style) && NO_FABRIC_STYLES.indexOf(style)<0){ kw.classList.add('show'); }
+  else { kw.classList.remove('show'); $('knitmer').value=''; }
   refreshTogOptions();
   syncSetMode();
 }
@@ -686,6 +722,37 @@ function mergeEntry(a,b){
     });
   });
 })();
+// ---- Dec 2026: old pricing data -> '<Fabric> <Style>' keys ----
+// Files built before the Knitwear/Merino change have no "fabrics" key. Rename their
+// Merino Legging / Merino Sweatshirt/Jumper keys, and split the old Knitwear style by
+// its sub-style (Knitwear > Pants -> 'Knitwear Pants/Leggings' > Pants, etc.).
+(function remapOldFabricData(){
+  const D=PRICING_DATA; if(D.fabrics) return;
+  const T=['size_ref','bs_ref','ss_ref','bss_ref','tog_ref']; T.forEach(t=>{ if(!D[t]) D[t]={}; });
+  const add=(t,k,v)=>{ D[t][k]=mergeEntry(D[t][k],v); };
+  const subTable={size_ref:'ss_ref', bs_ref:'bss_ref'}, poolTable={ss_ref:'size_ref', bss_ref:'bs_ref'};
+  const keys={}; T.forEach(t=>{ keys[t]=Object.keys(D[t]); });
+  T.forEach(t=>{ keys[t].forEach(k=>{
+    const parts=k.split('|'); if(parts.length<2) return;
+    const brand=parts[0], style=parts[1], v=D[t][k];
+    if(OLD_FABRIC_STYLES[style]){
+      // Merino Legging is the whole Merino Pants/Leggings pool (no separate Leggings
+      // sub-style data, so Leggings prices off the pool exactly as before). Merino
+      // Sweatshirt/Jumper only becomes Merino Top > Jumper, so 'Top + Merino' with no
+      // sub-style still prices off merino tops alone, as it does today.
+      const [f,s,ss]=OLD_FABRIC_STYLES[style], ns=f+' '+s, rest=parts.slice(2);
+      if(style==='Merino Legging') add(t,[brand,ns].concat(rest).join('|'),v);
+      else if(subTable[t]) add(subTable[t],[brand,ns,ss].concat(rest).join('|'),v);
+    } else if(style==='Knitwear'){
+      if(t==='size_ref'||t==='bs_ref'){ add(t,[brand,'Knitwear Top'].concat(parts.slice(2)).join('|'),v); return; }
+      const m=OLD_KNIT_SUBS[parts[2]]||['Top',parts[2]], ns='Knitwear '+m[0], rest=parts.slice(3);
+      if(m[1]) add(t,[brand,ns,m[1]].concat(rest).join('|'),v);
+      if(m[0]!=='Top' && poolTable[t]) add(poolTable[t],[brand,ns].concat(rest).join('|'),v);
+    } else if(style==='Merino Top' && parts[2]==='Singlet' && (t==='ss_ref'||t==='bss_ref')){
+      add(t,[brand,style,'Singlet/Tank'].concat(parts.slice(3)).join('|'),v);
+    }
+  }); });
+})();
 // ---- Unify SS + LS Bodysuit into a single "Bodysuit" pool ----
 // SS/LS were never distinguished in the product data (only the photo showed
 // sleeve length). So we merge both into a synthetic "Bodysuit" style across
@@ -722,6 +789,17 @@ function mergeEntry(a,b){
 // Shortalls: titles containing "shortalls" now have their own pool. Where that pool
 // is missing or thin (conf 'low'), borrow the Overalls pool so there's still a price.
 function lookup(brand,style,size,cond,substyle,tog,pkey){
+  const [fab,plain]=splitFabric(style);
+  if(fab){
+    const own=lookupFabric(brand,style,size,cond,substyle,tog,pkey);
+    if(own && own.price!=null) return own;
+    const alt=lookupFabric(brand,plain,size,cond,substyle,tog,pkey);
+    if(alt && alt.price!=null) return {...alt, conf:'low', basis:'no '+fab.toLowerCase()+' sales yet · regular '+plain+' price shown, adjust up if needed · '+alt.basis, fabricFallback:true};
+    return own;
+  }
+  return lookupFabric(brand,style,size,cond,substyle,tog,pkey);
+}
+function lookupFabric(brand,style,size,cond,substyle,tog,pkey){
   const core=lookupCore(brand,style,size,cond,substyle,tog,pkey);
   if(!core || canonStyle(style)!=='Shortalls') return core;
   if(core.price!=null && core.conf!=='low') return core;     // enough Shortalls data of its own
@@ -925,6 +1003,7 @@ function brandRateInfo(brand){
 // populate the rate picker; show it only when brand is multi-rate OR unmatched
 function refreshRateOptions(){
   const brand=$('brand').value.trim();
+  if(brand && MERINO_ONLY_BRANDS.indexOf(normBrandKey(canonBrand(brand)))>=0) $('knitmer').value='Merino';
   const info=brandRateInfo(brand);
   const wrap=$('rateWrap'), sel=$('rate'), hint=$('rateHint');
   sel.innerHTML='';
@@ -1026,7 +1105,7 @@ function tryThisCore(brand,style,size,substyle,tog,pkey){
 }
 
 function refresh(){
-  const brand=canonBrand($('brand').value.trim()), style=$('style').value, size=$('size').value.trim(), cond=$('cond').value;
+  const brand=canonBrand($('brand').value.trim()), style=joinFabric($('style').value,$('knitmer').value), size=$('size').value.trim(), cond=$('cond').value;
   const substyle=$('substyle').value;
   const payout=$('payout').value;
   const tog=$('tog').value;
@@ -1127,12 +1206,12 @@ function refresh(){
     let altHint='';
     const isCurrentMerino = style.startsWith('Merino ');
     const altStyle = isCurrentMerino ? style.slice(7)
-                   : ('Merino '+style);
-    if(PRICING_DATA.styles.indexOf(altStyle)>=0){
+                   : ('Merino '+splitFabric(style)[1]);
+    if(!isSetStyle(style) && NO_FABRIC_STYLES.indexOf(splitFabric(style)[1])<0){
       const altR = lookup(brand,altStyle,size,cond,substyle,tog,pkey);
       if(altR && altR.price!=null){
         const directionHint = isCurrentMerino ? 'if this is NOT a merino item' : 'if this IS a merino item';
-        altHint = `<div class="meta" style="margin-top:8px">Tip: found a match under <strong>${altStyle}</strong> — ${fmt(altR.price)}. Switch Style to that ${directionHint}.</div>`;
+        altHint = `<div class="meta" style="margin-top:8px">Tip: found a match under <strong>${altStyle}</strong> — ${fmt(altR.price)}. Change Knitwear / Merino ${directionHint}.</div>`;
       }
     }
     el.innerHTML=`<div><div class="price-label">Suggested listing</div><div class="price-big">—</div></div>
@@ -1305,7 +1384,7 @@ function esc(s){return String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>
 // After adding an item, clear the form for the next one but KEEP the fields
 // that stay constant across a batch: Consignor and Payout Type.
 function resetForm(){
-  ['brand','style','substyle','tog','size','descname','rrp','condfree','collection','override','fabric'].forEach(id=>{
+  ['brand','style','substyle','knitmer','tog','size','descname','rrp','condfree','collection','override','fabric'].forEach(id=>{
     const el=$(id);
     if(el.tagName==='SELECT'){ el.selectedIndex=0; } else { el.value=''; }
   });
@@ -1374,9 +1453,10 @@ function startEdit(i){
   const rs=$('rate');
   if(it.rateIdx!=null && it.rateIdx>=0 && it.rateIdx<rs.options.length) rs.selectedIndex=it.rateIdx;
   setComps=it.components?it.components.map(c=>({...c})):[];
-  const [eStyle,eSub]=legacyStyle(it.style,it.substyle);
+  const [eStyle,eFab,eSub]=splitItemStyle(it.style,it.substyle);
   $('style').value=eStyle;
-  refreshSubstyleOptions();                 // also switches the set builder on/off
+  refreshSubstyleOptions();
+  $('knitmer').value=eFab||'';                 // also switches the set builder on/off
   if(!it.components){
     $('substyle').value=eSub||'';
     refreshTogOptions();
@@ -1483,6 +1563,7 @@ function websiteType(style,substyle){
   if(style==='Top') return substyle==='Long Sleeve' ? 'Long Sleeve Top' : 'Short Sleeve Tops';
   if(WEBSITE_TYPE[style]) return WEBSITE_TYPE[style];
   if(/^merino/i.test(style)) return 'Merino & Thermals'; // safety net
+  if(/^knitwear /i.test(style)) return 'Knitwear';      // Dec 2026: knit items keep the Knitwear product type
   return style; // unknown style: fall back to raw so it's visible/catchable
 }
 // ---- SHOPIFY PRODUCT CATEGORY (taxonomy) ----
@@ -1549,8 +1630,12 @@ const STYLE_CATEGORY = {
   'Wondersuit': CAT.onepiece,
   'Zipsuit/Onesie': CAT.onepiece
 };
-function shopifyCategory(style){
+function shopifyCategory(style,substyle){
   if(!style) return '';
+  const plain=splitItemStyle(style,substyle);
+  if(plain[0]==='Top' && plain[2]==='Cardigan') return CAT.cardigan;
+  if(plain[0]==='Top' && plain[2]==='Jumper') return CAT.sweater;
+  if(!STYLE_CATEGORY[style] && STYLE_CATEGORY[plain[0]]) return STYLE_CATEGORY[plain[0]];
   return STYLE_CATEGORY[style] || ''; // blank = importer leaves it unset for manual review
 }
 // ---- SEO (meta title + meta description) ----
@@ -1775,7 +1860,7 @@ $('csvbtn').addEventListener('click',()=>{
     const price=it.price!=null?Number(it.price).toFixed(2):'';
     const costItem=it.cost!=null?Number(it.cost).toFixed(2):'';
     const row=[
-      handle, title, body, stripBrackets(it.brand), shopifyCategory(it.style), websiteType(it.style,it.substyle), tags, 'FALSE',
+      handle, title, body, stripBrackets(it.brand), shopifyCategory(it.style,it.substyle), websiteType(it.style,it.substyle), tags, 'FALSE',
       'Title','Default Title','consignment','shopify','1',
       'deny','manual', price,
       costItem,
