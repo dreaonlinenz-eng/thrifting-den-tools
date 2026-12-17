@@ -214,6 +214,7 @@ def classify_style(title_no_brand, vendor_norm):
     # Dec 2026: Nature Baby lottie suit / tilly suit / juno romper -> Romper (lottie + tilly titles used to fall to 'Other')
     elif has(r'romper|shortie|bubblesuit|balletsuit|one ?piece|terry suit|lois suit|lottie|tilly suit|\bjuno\b'): base='Romper'
     # Dec 2026: one 'Bodysuit' style; sleeve / kimono / singletsuit are sub-styles (see classify_substyle)
+    elif has(r'bodysuit dress|dress bodysuit'): base='Dress'   # Dec 2026 (Drea): bodysuit dresses -> Dress > Bodysuit
     elif has(r'bodysuit|singletsuit'):
         base='Bodysuit'
     elif has(r'shortalls?'): base='Shortalls'   # must sit before Overalls and Shorts
@@ -335,6 +336,7 @@ def classify_substyle(style, title, brand):
         if has(r'henley'): return 'Long Sleeve'
         return ''
     if style=='Dress':      # Dec 2026
+        if has(r'bodysuit'): return 'Bodysuit'
         if has(r'pinafore'): return 'Pinafore'
         if has(r'tulle|tutu'): return 'Tulle'
         # Drea: Rock Your Kid / Rock Your Baby circus dresses are a tulle style but don't say 'tulle'
@@ -507,7 +509,7 @@ if __name__=='__main__':
     # Dec 2026: SS/LS Top merged into 'Top'; Dress and Swimwear get sub-styles (fixed order)
     subs.pop('LS Top',None); subs.pop('SS Top',None)
     for k,order in (('Top',['Short Sleeve','Long Sleeve','Singlet/Tank','Shirt/Blouse']),
-                    ('Dress',['Long Sleeve','Short Sleeve','Pinafore','Tulle']),
+                    ('Dress',['Long Sleeve','Short Sleeve','Pinafore','Tulle','Bodysuit']),
                     ('Swimwear',['Swimsuit','Swim Set','Swim Separates'])):
         subs[k]=order+[s for s in subs.get(k,[]) if s not in order]
     out['substyles']=subs
