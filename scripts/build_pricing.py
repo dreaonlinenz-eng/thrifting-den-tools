@@ -48,7 +48,11 @@ Locked recipe (Sep 2026 build, verified):
    Dress sub-styles: Long Sleeve, Short Sleeve, Pinafore, Tulle. Swimwear (now checked before Set/Bundle/Romper):
    Swimsuit, Swim Set, Swim Separates (one piece of a swim outfit, e.g. a rash top with no bottoms).
    Nature Baby: Zipsuit/Onesie > Stretch & Grow, Dreamlands, Henley PJ Suit (henley PJ suits leave Sleepwear);
-   Romper > Lottie, Tilly, Juno; pepi pants -> Knitwear > Pants.
+   Romper > Lottie, Tilly, Juno.
+ - Dec 2026 FABRIC: Knitwear and Merino are no longer styles. Fabric comes from the title ('merino' or a
+   merino-only brand = Merino, which beats 'knit'; 'knit'/'knitwear'/'pepi'/'crochet' = Knitwear) and table keys
+   use '<Fabric> <Style>' (e.g. 'Merino Bodysuit|Long Sleeve', 'Knitwear Pants/Leggings|Pants'). Output gets
+   "fabrics": ["Merino","Knitwear"]. Cardigans and jumpers are Top > Cardigan / Jumper; knit vests -> Jacket > Vest.
 """
 import sys, re, json, collections, copy
 import pandas as pd, numpy as np
@@ -179,6 +183,13 @@ MERINO_NAME_BRANDS={norm_brand_key(x) for x in
     ['Merino Kids','Merino Country','Mokopuna Merino','Babu','Woolbabe',
      'Little Flock Of Horrors','Superfit','Dimples','North South Merino']}
 
+FABRICS=('Merino','Knitwear')
+NO_FABRIC_STYLES={'Matching Set','Bundle','Other','Wondersuit'}
+def split_fabric(style):
+    for f in FABRICS:
+        if style.startswith(f+' '): return f, style[len(f)+1:]
+    return '', style
+
 def classify_style(title_no_brand, vendor_norm):
     t=str(title_no_brand).lower()
     is_ss=bool(re.search(r'\bss\b|short sleeve',t))
@@ -189,9 +200,9 @@ def classify_style(title_no_brand, vendor_norm):
     elif vendor_norm=='boba' and has(r'wrap'): base='Sleepwear'   # worn mostly while baby sleeps
     elif has(r'wondersuit|\bws\b|cozysuit|stretchies|wonderwarm|wondercool|chesty ?suit|chestysuit|organics? suit|tech ?suit|newbies|rib wondersuit|soft threads suit|kimono suit|easysuit'): base='Wondersuit'
     # Dec 2026: henley PJ suits are one-piece suits -> Zipsuit/Onesie (sub-style 'Henley PJ Suit'); PJ sets stay Sleepwear
-    elif has(r'henley') and has(r'(?:pj|pyjama) ?suit'): base='Merino Zipsuit/Onesie' if is_mer else 'Zipsuit/Onesie'
+    elif has(r'henley') and has(r'(?:pj|pyjama) ?suit'): base='Zipsuit/Onesie'
     elif has(r'swaddle|sleep ?bag|sleeping bag|\bpj\b|pyjama|gown|nightie|sleepsuit|sleep suit|sleeping suit|sleepwear|cocoon|transition suit'): base='Sleepwear'
-    elif has(r'zipsuit|\bonesie\b|camper suit|grow ?suit|stretch\s+(?:and\s+|n\s+)?grow|dreamlands'): base='Merino Zipsuit/Onesie' if is_mer else 'Zipsuit/Onesie'
+    elif has(r'zipsuit|\bonesie\b|camper suit|grow ?suit|stretch\s+(?:and\s+|n\s+)?grow|dreamlands'): base='Zipsuit/Onesie'
     # Dec 2026: swimwear before Bundle/Set/Romper so 'swim set', '2 piece swimsuit', 'one piece swimsuit' stay Swimwear
     elif has(r'swim|togs|rashie|rash ?(?:top|vest|suit|guard)|bikini|bathers|tankini'): base='Swimwear'
     elif has(r'\b\d+\s*(?:piece|pack)\b|\bx\d+\b|mystery|mixed brand'): base='Bundle'
@@ -202,38 +213,42 @@ def classify_style(title_no_brand, vendor_norm):
     elif has(r'romper|shortie|bubblesuit|balletsuit|one ?piece|terry suit|lois suit|lottie|tilly suit|\bjuno\b'): base='Romper'
     # Dec 2026: one 'Bodysuit' style; sleeve / kimono / singletsuit are sub-styles (see classify_substyle)
     elif has(r'bodysuit|singletsuit'):
-        base='Merino Bodysuit' if is_mer else 'Bodysuit'
+        base='Bodysuit'
     elif has(r'shortalls?'): base='Shortalls'   # must sit before Overalls and Shorts
     elif has(r'overall|dungaree'): base='Overalls'
     elif has(r'bloomer'): base='Bloomers'
-    # Nov 2026: merino-only brands' jumpers/pullovers/sweatshirts/hoodies -> 'Merino Sweatshirt/Jumper'
-    # (previously nothing ever produced this style, so they all fell into Knitwear)
-    elif vendor_norm in MERINO_NAME_BRANDS and has(r'jumper|pullover|sweater|sweatshirt|jersey|hoodie') and not has(r'cardigan|cardi'): base='Merino Sweatshirt/Jumper'
-    elif has(r'cardigan|cardi|knit|jumper|pullover|knitwear|\bpepi\b'): base='Knitwear'   # Dec 2026: pepi pants -> Knitwear > Pants
+    # Dec 2026: cardigans and jumpers are Top sub-styles (fabric Knitwear/Merino is separate, see classify_style)
+    elif has(r'cardigan|\bcardi\b|bolero|jumper|pullover|sweater') and not has(r'sweatshirt|hoodie'): base='Top'
     elif has(r'sweatshirt|hoodie|sweat|trackie|jogger'): base='Sweats/Hoodies'
     elif has(r'jacket|shacket|bomber|puffer|coat|vest|rainwear|rain all in one|pram suit|snowsuit'): base='Jacket'
-    elif has(r'dress'): base='Merino Dress' if is_mer else 'Dress'
+    elif has(r'dress'): base='Dress'
     elif has(r'skirt|skort'): base='Skirt'
     elif has(r'swim|togs|rashie|bikini|swimsuit'): base='Swimwear'
     elif has(r'socks|tights|mittens|beanie|\bhat\b|bib|headband|accessor'): base='Accessories'
-    elif has(r'legging|pants|jeans|chino|harem|trouser'): base='Merino Legging' if is_mer else 'Pants/Leggings'
-    elif has(r'henley'): base='Merino Top' if is_mer else ('SS Top' if (is_ss and not is_ls) else 'LS Top')
+    elif has(r'legging|pants|jeans|chino|harem|trouser'): base='Pants/Leggings'
+    elif has(r'henley'): base='Top'
     elif has(r'\btee\b|t-shirt|tshirt|singlet|tank|\btop\b|shirt|blouse'):
-        base='Merino Top' if is_mer else ('LS Top' if is_ls else ('SS Top' if is_ss else ('LS Top' if (has(r'polo(?! (?:bear|pony))') and POLO_DEFAULT=='LS') else 'SS Top')))
+        base='Top'
     elif has(r'shorts?|boardies'): base='Shorts'
     elif has(r'boots|sandal|shoes|sneakers|slipper|footwear|jandal|crocs'): base='Footwear'
     elif has(r'\bpolo\b') and not has(r'coverall'):
-        base='Merino Top' if is_mer else ('SS Top' if is_ss else ('LS Top' if (is_ls or POLO_DEFAULT=='LS') else 'SS Top'))
+        base='Top'
     elif is_mer:
-        if 'legging' in t or 'pant' in t: base='Merino Legging'
-        elif 'bodysuit' in t: base='Merino Bodysuit'
-        else: base='Merino Top'
+        if 'legging' in t or 'pant' in t: base='Pants/Leggings'
+        elif 'bodysuit' in t: base='Bodysuit'
+        else: base='Top'
     else: base='Other'
-    if base=='Sleepwear' and is_mer: base='Merino Sleepwear'
+    if base=='Other' and has(r'\bknit|knitwear'): base='Top'   # bare 'knit' items used to be Knitwear (mostly jumpers/cardis)
     if base in ('SS Top','LS Top'): base='Top'   # Dec 2026: one 'Top' style, sleeve etc. as sub-styles
+    # Dec 2026: fabric is its own dimension. Merino always wins over knit ('merino knit' = Merino).
+    # The pricing tables key the style as '<Fabric> <Style>' (e.g. 'Merino Bodysuit', 'Knitwear Pants/Leggings');
+    # the tools show Style + Fabric separately and put them back together for lookups.
+    fabric='Merino' if is_mer else ('Knitwear' if has(r'\bknit|knitwear|\bpepi\b|crochet') else '')
+    if fabric and base not in NO_FABRIC_STYLES: base=fabric+' '+base
     return base
 
 def classify_substyle(style, title, brand):
+    style=split_fabric(style)[1]   # Dec 2026: sub-styles don't depend on fabric
     t=str(title).lower()
     def has(p): return bool(re.search(p,t))
     if brand=='Bonds' and style in ('Wondersuit','Sleepwear') and is_license(title):
@@ -250,7 +265,7 @@ def classify_substyle(style, title, brand):
         if has(r'newbies'): return 'Newbies'
         if has(r'wondersuit'): return 'Wondersuit'
         return ''
-    if style in ('Sleepwear','Merino Sleepwear'):
+    if style=='Sleepwear':
         if has(r'transition suit'): return 'Transition Suit'   # Love To Dream etc.
         if has(r'swaddle'): return 'Swaddle'
         if has(r'sleep ?bag|sleeping bag'): return 'Sleep Bag'
@@ -260,27 +275,13 @@ def classify_substyle(style, title, brand):
         if has(r'gown|nightie'): return 'Gown'
         if has(r'cocoon'): return 'Cocoon'
         return ''
-    if style=='Knitwear':
-        if has(r'cardigan|cardi|bolero'): return 'Cardigan'
-        if has(r'dress'): return 'Dress'
-        if has(r'jumper|jersey|pullover|sweater'): return 'Jersey/Jumper'
-        if has(r'\bset\b|matching'): return 'Matching Set'
-        if has(r'onesie'): return 'Onesie'
-        if has(r'overall'): return 'Overalls'
-        if has(r'romper'): return 'Romper'
-        if has(r'shorts?|skirt'): return 'Shorts/Skirts'
-        if has(r'pants|legging'): return 'Pants'
-        if has(r'vest'): return 'Vest'
-        if has(r'bodysuit'): return 'Bodysuit'
-        if has(r'\btop\b|tee|singlet'): return 'Top'
-        return ''
     if style=='Jacket':
         if has(r'denim'): return 'Denim'
         if has(r'fleece'): return 'Fleece'
         if has(r'puffer'): return 'Puffer'
         if has(r'rainwear|raincoat|rain jacket|rain all in one'): return 'Rainwear'
-        if has(r'knit'): return 'Knit Jacket'
         if has(r'vest'): return 'Vest'
+        if has(r'knit'): return 'Knit Jacket'
         return ''
     if style=='Pants/Leggings':
         if has(r'denim|jeans'): return 'Denim'
@@ -300,15 +301,6 @@ def classify_substyle(style, title, brand):
         if has(r'slipper'): return 'Slippers'
         if has(r'flats|ballet'): return 'Flats'
         if has(r'sneaker|trainer|shoe'): return 'Sneakers'
-        return ''
-    if style=='Merino Top':
-        if has(r'kimono|wrap'): return 'Kimono/Wrap'
-        if has(r'long sleeve|\bls\b'): return 'Long Sleeve'
-        if has(r'singlet'): return 'Singlet'
-        if has(r'short sleeve|\bss\b'): return 'Short Sleeve'
-        return ''
-    if style=='Merino Bodysuit':
-        if has(r'singletsuit'): return 'Singletsuit'
         return ''
     if style=='Bodysuit':   # Dec 2026
         if has(r'kimono'): return 'Kimono'
@@ -330,6 +322,8 @@ def classify_substyle(style, title, brand):
         if has(r'onesie'): return 'Onesie'
         return ''
     if style=='Top':        # Dec 2026 (titles with no sleeve stated price off the whole Top pool)
+        if has(r'cardigan|\bcardi\b|bolero'): return 'Cardigan'
+        if has(r'jumper|pullover|jersey|sweater'): return 'Jumper'
         if has(r'singlet|\btank'): return 'Singlet/Tank'
         if has(r'blouse|(?<![a-z])(?<!t-)(?<!t )(?<!polo )shirt'): return 'Shirt/Blouse'
         if has(r'long sleeve|\bls\b'): return 'Long Sleeve'
@@ -358,7 +352,7 @@ def classify_substyle(style, title, brand):
 # title gives 'Other' do we fall back to the product type, and only for unambiguous ones.
 PTYPE_STYLE = {'Dresses':'Dress','Footwear':'Footwear','Pants & Leggings':'Pants/Leggings',
     'Sleepwear':'Sleepwear','Short Sleeve Tops':'Top','Long Sleeve Top':'Top',
-    'Shorts, Skirts & Bloomers':'Shorts','Sweats & Hoodies':'Sweats/Hoodies','Knitwear':'Knitwear',
+    'Shorts, Skirts & Bloomers':'Shorts','Sweats & Hoodies':'Sweats/Hoodies','Knitwear':'Knitwear Top',
     'Jackets & Rainwear':'Jacket','Swimwear':'Swimwear','Accessories':'Accessories',
     'Matching Sets':'Matching Set','Overalls & Playsuits':'Playsuit'}
 PTYPE = {}
@@ -497,7 +491,7 @@ if __name__=='__main__':
     for k in list(bss_ref)+list(ss_ref):
         p=k.split('|')
         if len(p)>=3 and p[2]:
-            lst=subs.setdefault(p[1],[])
+            lst=subs.setdefault(split_fabric(p[1])[1],[])   # Dec 2026: sub-style lists are per base style
             if p[2] not in lst: lst.append(p[2])
     for k in subs: subs[k]=sorted(subs[k])
     # Dec 2026: LS/SS Bodysuit merged into one 'Bodysuit' style with sub-styles in this order
@@ -511,7 +505,14 @@ if __name__=='__main__':
                     ('Swimwear',['Swimsuit','Swim Set','Swim Separates'])):
         subs[k]=order+[s for s in subs.get(k,[]) if s not in order]
     out['substyles']=subs
-    st=[s for s in LIVE.get('styles',[]) if s not in ('LS Bodysuit','SS Bodysuit','LS Top','SS Top')]
+    # Dec 2026: Knitwear and Merino are fabrics, not styles. Drop the old style names and their sub-style lists.
+    OLD_STYLES={'LS Bodysuit','SS Bodysuit','LS Top','SS Top','Knitwear'}
+    for k in list(subs):
+        if k in OLD_STYLES or split_fabric(k)[0]: subs.pop(k)
+    subs['Top']=['Short Sleeve','Long Sleeve','Singlet/Tank','Shirt/Blouse','Cardigan','Jumper']+[x for x in subs.get('Top',[]) if x not in ('Short Sleeve','Long Sleeve','Singlet/Tank','Shirt/Blouse','Cardigan','Jumper','Kimono/Wrap','Singlet')]
+    out['substyles']=subs
+    out['fabrics']=list(FABRICS)   # the tools read this to know the tables use '<Fabric> <Style>' keys
+    st=[s for s in LIVE.get('styles',[]) if s not in OLD_STYLES and not split_fabric(s)[0]]
     for s_ in ('Bodysuit','Top'):
         if s_ not in st: st.append(s_)
     out['styles']=sorted(st,key=str.lower)
