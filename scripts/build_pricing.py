@@ -337,6 +337,8 @@ def classify_substyle(style, title, brand):
     if style=='Dress':      # Dec 2026
         if has(r'pinafore'): return 'Pinafore'
         if has(r'tulle|tutu'): return 'Tulle'
+        # Drea: Rock Your Kid / Rock Your Baby circus dresses are a tulle style but don't say 'tulle'
+        if has(r'circus') and re.search(r'rock your (?:kid|baby)', str(brand).lower()): return 'Tulle'
         if has(r'long sleeve|\bls\b'): return 'Long Sleeve'
         if has(r'short sleeve|\bss\b'): return 'Short Sleeve'
         return ''
