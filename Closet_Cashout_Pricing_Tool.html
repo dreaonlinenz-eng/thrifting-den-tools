@@ -803,9 +803,13 @@ function mergeEntry(a,b){
     const parts=k.split('|'); if(parts.length<2) return;
     const brand=parts[0], style=parts[1], v=D[t][k];
     if(OLD_FABRIC_STYLES[style]){
+      // Merino Legging is the whole Merino Pants/Leggings pool (no separate Leggings
+      // sub-style data, so Leggings prices off the pool exactly as before). Merino
+      // Sweatshirt/Jumper only becomes Merino Top > Jumper, so 'Top + Merino' with no
+      // sub-style still prices off merino tops alone, as it does today.
       const [f,s,ss]=OLD_FABRIC_STYLES[style], ns=f+' '+s, rest=parts.slice(2);
-      add(t,[brand,ns].concat(rest).join('|'),v);
-      if(subTable[t]) add(subTable[t],[brand,ns,ss].concat(rest).join('|'),v);
+      if(style==='Merino Legging') add(t,[brand,ns].concat(rest).join('|'),v);
+      else if(subTable[t]) add(subTable[t],[brand,ns,ss].concat(rest).join('|'),v);
     } else if(style==='Knitwear'){
       if(t==='size_ref'||t==='bs_ref'){ add(t,[brand,'Knitwear Top'].concat(parts.slice(2)).join('|'),v); return; }
       const m=OLD_KNIT_SUBS[parts[2]]||['Top',parts[2]], ns='Knitwear '+m[0], rest=parts.slice(3);
