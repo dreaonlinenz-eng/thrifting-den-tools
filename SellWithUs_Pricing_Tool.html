@@ -359,6 +359,25 @@ const ACCEPTED_BRANDS = Object.values(PRICING_DATA.brand_rates||{})
     }
   });
 })();
+// ---- Dec 2026: one "Bodysuit" style, sleeve/type as sub-styles ----
+// Long Sleeve / Short Sleeve / Kimono / Singletsuit are sub-styles of Bodysuit.
+// Older pricing data still lists "LS Bodysuit" / "SS Bodysuit" as styles, so
+// fold those into "Bodysuit" here; their numbers are pooled further down
+// (buildBodysuitPool). A thin sub-style falls back to the whole Bodysuit pool.
+const BODYSUIT_SUBS=['Long Sleeve','Short Sleeve','Kimono','Singletsuit'];
+function legacyBodysuit(style,substyle){
+  if(style==='LS Bodysuit') return ['Bodysuit', substyle||'Long Sleeve'];
+  if(style==='SS Bodysuit') return ['Bodysuit', substyle||'Short Sleeve'];
+  return [style,substyle];
+}
+(function normaliseBodysuitStyle(){
+  const st=(PRICING_DATA.styles||[]).filter(s=>s!=='LS Bodysuit' && s!=='SS Bodysuit');
+  if(st.indexOf('Bodysuit')<0){ st.push('Bodysuit'); st.sort((a,b)=>a.toLowerCase().localeCompare(b.toLowerCase())); }
+  PRICING_DATA.styles=st;
+  const subs=PRICING_DATA.substyles=PRICING_DATA.substyles||{};
+  const cur=subs['Bodysuit']||[];
+  subs['Bodysuit']=BODYSUIT_SUBS.concat(cur.filter(s=>BODYSUIT_SUBS.indexOf(s)<0));
+})();
 PRICING_DATA.styles.forEach(s=>{const o=document.createElement('option');o.value=s;o.textContent=s;$('style').appendChild(o);});
 Object.keys(PRICING_DATA.cond).forEach((c,i)=>{const o=document.createElement('option');o.value=c;o.textContent=c;if(c==='EUC')o.selected=true;$('cond').appendChild(o);});
 ['NB','0-3m','3-6m','6-12m','12-18m','18-24m','1y','2y','3y','4y','5y','6y','7y','8y'].forEach(s=>{const o=document.createElement('option');o.value=s;$('sizelist').appendChild(o);});
@@ -691,7 +710,7 @@ function lookupCore(brand,style,size,cond,substyle,tog,pkey){
   brand=canonBrand(brand);
   style=canonStyle(style);
   // Route both sleeve variants to the unified Bodysuit pool.
-  if(style==='SS Bodysuit' || style==='LS Bodysuit') style='Bodysuit';
+  [style,substyle]=legacyBodysuit(style,substyle);   // old LS/SS Bodysuit -> Bodysuit + sleeve sub-style
   // Merino Bodysuit: Long Sleeve / Short Sleeve were never distinguished in the
   // data, so those sub-styles price off the whole Merino Bodysuit pool (drop the
   // sleeve sub-style). Singletsuit IS tagged in titles, so it keeps its own data.
@@ -943,7 +962,7 @@ function tryThisCore(brand,style,size,substyle,tog,pkey){
   if(!brand||!style) return null;
   brand=canonBrand(brand);
   style=canonStyle(style);
-  if(style==='SS Bodysuit' || style==='LS Bodysuit') style='Bodysuit';
+  [style,substyle]=legacyBodysuit(style,substyle);   // old LS/SS Bodysuit -> Bodysuit + sleeve sub-style
   if(style==='Merino Bodysuit' && (substyle==='Long Sleeve' || substyle==='Short Sleeve')) substyle='';
   if(pkey){
     const cpk=canonBrand(pkey);
@@ -1328,10 +1347,11 @@ function startEdit(i){
   const rs=$('rate');
   if(it.rateIdx!=null && it.rateIdx>=0 && it.rateIdx<rs.options.length) rs.selectedIndex=it.rateIdx;
   setComps=it.components?it.components.map(c=>({...c})):[];
-  $('style').value=it.style;
+  const [eStyle,eSub]=legacyBodysuit(it.style,it.substyle);
+  $('style').value=eStyle;
   refreshSubstyleOptions();                 // also switches the set builder on/off
   if(!it.components){
-    $('substyle').value=it.substyle||'';
+    $('substyle').value=eSub||'';
     refreshTogOptions();
     $('tog').value=it.tog||'';
   }
@@ -1405,6 +1425,7 @@ const WEBSITE_TYPE = {
   'Footwear':'Footwear',
   'Jacket':'Jackets & Rainwear',
   'Knitwear':'Knitwear',
+  'Bodysuit':'Bodysuits',
   'LS Bodysuit':'Bodysuits',
   'LS Top':'Long Sleeve Top',
   'Matching Set':'Matching Sets',
@@ -1473,6 +1494,7 @@ const STYLE_CATEGORY = {
   'Footwear': CAT.shoes,
   'Jacket': CAT.jacket,
   'Knitwear': CAT.sweater,
+  'Bodysuit': CAT.bodysuit,
   'LS Bodysuit': CAT.bodysuit,
   'LS Top': CAT.sstop,
   'Matching Set': CAT.outfit,
