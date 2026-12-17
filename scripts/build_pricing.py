@@ -41,7 +41,14 @@ Locked recipe (Sep 2026 build, verified):
    gives 'Other' (optional 5th arg, a TSV of product_type<TAB>product_title). Made with ShopifyQL:
      FROM sales SHOW net_items_sold GROUP BY product_type, product_title
        SINCE 2025-01-01 UNTIL <end of refresh month> ORDER BY net_items_sold DESC LIMIT 20000
-   stretch & grow -> Zipsuit/Onesie; sunsuit/summer suit/jumpsuit/boiler suit -> Playsuit.
+   stretch & grow -> Zipsuit/Onesie; summer suit/jumpsuit/boiler suit -> Playsuit.
+ - Dec 2026 (Drea's decisions): sunsuit -> Romper. One 'Bodysuit' style (sub-styles Long Sleeve, Short Sleeve,
+   Kimono, Singletsuit) and one 'Top' style (Short Sleeve, Long Sleeve, Singlet/Tank, Shirt/Blouse) replace
+   LS/SS Bodysuit and LS/SS Top; titles with no sleeve stated price off the whole style pool.
+   Dress sub-styles: Long Sleeve, Short Sleeve, Pinafore, Tulle. Swimwear (now checked before Set/Bundle/Romper):
+   Swimsuit, Swim Set, Swim Separates (one piece of a swim outfit, e.g. a rash top with no bottoms).
+   Nature Baby: Zipsuit/Onesie > Stretch & Grow, Dreamlands, Henley PJ Suit (henley PJ suits leave Sleepwear);
+   Romper > Lottie, Tilly, Juno; pepi pants -> Knitwear > Pants.
 """
 import sys, re, json, collections, copy
 import pandas as pd, numpy as np
@@ -185,9 +192,12 @@ def classify_style(title_no_brand, vendor_norm):
     elif has(r'henley') and has(r'(?:pj|pyjama) ?suit'): base='Merino Zipsuit/Onesie' if is_mer else 'Zipsuit/Onesie'
     elif has(r'swaddle|sleep ?bag|sleeping bag|\bpj\b|pyjama|gown|nightie|sleepsuit|sleep suit|sleeping suit|sleepwear|cocoon|transition suit'): base='Sleepwear'
     elif has(r'zipsuit|\bonesie\b|camper suit|grow ?suit|stretch\s+(?:and\s+|n\s+)?grow|dreamlands'): base='Merino Zipsuit/Onesie' if is_mer else 'Zipsuit/Onesie'
+    # Dec 2026: swimwear before Bundle/Set/Romper so 'swim set', '2 piece swimsuit', 'one piece swimsuit' stay Swimwear
+    elif has(r'swim|togs|rashie|rash ?(?:top|vest|suit|guard)|bikini|bathers|tankini'): base='Swimwear'
     elif has(r'\b\d+\s*(?:piece|pack)\b|\bx\d+\b|mystery|mixed brand'): base='Bundle'
     elif has(r'\bset\b|piece set|matching set'): base='Matching Set'
-    elif has(r'playsuit|sunsuit|summer suit|jumpsuit|boiler ?suit'): base='Playsuit'
+    elif has(r'sunsuit|sun suit'): base='Romper'   # Dec 2026 (Drea): sunsuits are a 'fancier bodysuit' -> Romper
+    elif has(r'playsuit|summer suit|jumpsuit|boiler ?suit'): base='Playsuit'
     # Dec 2026: Nature Baby lottie suit / tilly suit / juno romper -> Romper (lottie + tilly titles used to fall to 'Other')
     elif has(r'romper|shortie|bubblesuit|balletsuit|one ?piece|terry suit|lois suit|lottie|tilly suit|\bjuno\b'): base='Romper'
     # Dec 2026: one 'Bodysuit' style; sleeve / kimono / singletsuit are sub-styles (see classify_substyle)
@@ -220,6 +230,7 @@ def classify_style(title_no_brand, vendor_norm):
         else: base='Merino Top'
     else: base='Other'
     if base=='Sleepwear' and is_mer: base='Merino Sleepwear'
+    if base in ('SS Top','LS Top'): base='Top'   # Dec 2026: one 'Top' style, sleeve etc. as sub-styles
     return base
 
 def classify_substyle(style, title, brand):
@@ -318,6 +329,25 @@ def classify_substyle(style, title, brand):
         if has(r'zipsuit'): return 'Zipsuit'
         if has(r'onesie'): return 'Onesie'
         return ''
+    if style=='Top':        # Dec 2026 (titles with no sleeve stated price off the whole Top pool)
+        if has(r'singlet|\btank'): return 'Singlet/Tank'
+        if has(r'blouse|(?<![a-z])(?<!t-)(?<!t )(?<!polo )shirt'): return 'Shirt/Blouse'
+        if has(r'long sleeve|\bls\b'): return 'Long Sleeve'
+        if has(r'short sleeve|\bss\b'): return 'Short Sleeve'
+        if has(r'henley'): return 'Long Sleeve'
+        return ''
+    if style=='Dress':      # Dec 2026
+        if has(r'pinafore'): return 'Pinafore'
+        if has(r'tulle|tutu'): return 'Tulle'
+        if has(r'long sleeve|\bls\b'): return 'Long Sleeve'
+        if has(r'short sleeve|\bss\b'): return 'Short Sleeve'
+        return ''
+    if style=='Swimwear':   # Dec 2026: a 'separate' is one piece of a swim outfit, e.g. a rash top with no bottoms
+        if has(r'\bset\b|bikini|tankini|two ?piece|2 ?piece|2pc'): return 'Swim Set'
+        if has(r'rash ?suit'): return 'Swimsuit'
+        if has(r'rash|swim ?(?:top|shirt|tee|short|trunk|legging|pant|nappy|skirt)|boardshort|boardies|trunks|nappy'): return 'Swim Separates'
+        if has(r'swimsuit|one ?piece|bathers|togs|swim ?suit|swim ?romper|swimmers'): return 'Swimsuit'
+        return ''
     if style=='Bundle':
         if has(r'mystery'): return 'Mystery Bundle'
         return 'Single-style Bundle'
@@ -327,7 +357,7 @@ def classify_substyle(style, title, brand):
 # Title keywords stay primary (they are finer than Shopify's product types). Only when the
 # title gives 'Other' do we fall back to the product type, and only for unambiguous ones.
 PTYPE_STYLE = {'Dresses':'Dress','Footwear':'Footwear','Pants & Leggings':'Pants/Leggings',
-    'Sleepwear':'Sleepwear','Short Sleeve Tops':'SS Top','Long Sleeve Top':'LS Top',
+    'Sleepwear':'Sleepwear','Short Sleeve Tops':'Top','Long Sleeve Top':'Top',
     'Shorts, Skirts & Bloomers':'Shorts','Sweats & Hoodies':'Sweats/Hoodies','Knitwear':'Knitwear',
     'Jackets & Rainwear':'Jacket','Swimwear':'Swimwear','Accessories':'Accessories',
     'Matching Sets':'Matching Set','Overalls & Playsuits':'Playsuit'}
@@ -474,9 +504,16 @@ if __name__=='__main__':
     subs.pop('LS Bodysuit',None); subs.pop('SS Bodysuit',None)
     BODY_ORDER=['Long Sleeve','Short Sleeve','Kimono','Singletsuit']
     subs['Bodysuit']=BODY_ORDER+[s for s in subs.get('Bodysuit',[]) if s not in BODY_ORDER]
+    # Dec 2026: SS/LS Top merged into 'Top'; Dress and Swimwear get sub-styles (fixed order)
+    subs.pop('LS Top',None); subs.pop('SS Top',None)
+    for k,order in (('Top',['Short Sleeve','Long Sleeve','Singlet/Tank','Shirt/Blouse']),
+                    ('Dress',['Long Sleeve','Short Sleeve','Pinafore','Tulle']),
+                    ('Swimwear',['Swimsuit','Swim Set','Swim Separates'])):
+        subs[k]=order+[s for s in subs.get(k,[]) if s not in order]
     out['substyles']=subs
-    st=[s for s in LIVE.get('styles',[]) if s not in ('LS Bodysuit','SS Bodysuit')]
-    if 'Bodysuit' not in st: st.append('Bodysuit')
+    st=[s for s in LIVE.get('styles',[]) if s not in ('LS Bodysuit','SS Bodysuit','LS Top','SS Top')]
+    for s_ in ('Bodysuit','Top'):
+        if s_ not in st: st.append(s_)
     out['styles']=sorted(st,key=str.lower)
     br=copy.deepcopy(LIVE['brand_rates'])
     sh=br.get('seed heritage')
