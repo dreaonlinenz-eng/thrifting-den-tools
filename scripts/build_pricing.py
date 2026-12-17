@@ -181,21 +181,25 @@ def classify_style(title_no_brand, vendor_norm):
     if has(r'wondersleep'): base='Sleepwear'
     elif vendor_norm=='boba' and has(r'wrap'): base='Sleepwear'   # worn mostly while baby sleeps
     elif has(r'wondersuit|\bws\b|cozysuit|stretchies|wonderwarm|wondercool|chesty ?suit|chestysuit|organics? suit|tech ?suit|newbies|rib wondersuit|soft threads suit|kimono suit|easysuit'): base='Wondersuit'
+    # Dec 2026: henley PJ suits are one-piece suits -> Zipsuit/Onesie (sub-style 'Henley PJ Suit'); PJ sets stay Sleepwear
+    elif has(r'henley') and has(r'(?:pj|pyjama) ?suit'): base='Merino Zipsuit/Onesie' if is_mer else 'Zipsuit/Onesie'
     elif has(r'swaddle|sleep ?bag|sleeping bag|\bpj\b|pyjama|gown|nightie|sleepsuit|sleep suit|sleeping suit|sleepwear|cocoon|transition suit'): base='Sleepwear'
     elif has(r'zipsuit|\bonesie\b|camper suit|grow ?suit|stretch\s+(?:and\s+|n\s+)?grow|dreamlands'): base='Merino Zipsuit/Onesie' if is_mer else 'Zipsuit/Onesie'
     elif has(r'\b\d+\s*(?:piece|pack)\b|\bx\d+\b|mystery|mixed brand'): base='Bundle'
     elif has(r'\bset\b|piece set|matching set'): base='Matching Set'
     elif has(r'playsuit|sunsuit|summer suit|jumpsuit|boiler ?suit'): base='Playsuit'
-    elif has(r'romper|shortie|bubblesuit|balletsuit|one ?piece|terry suit|lois suit'): base='Romper'
+    # Dec 2026: Nature Baby lottie suit / tilly suit / juno romper -> Romper (lottie + tilly titles used to fall to 'Other')
+    elif has(r'romper|shortie|bubblesuit|balletsuit|one ?piece|terry suit|lois suit|lottie|tilly suit|\bjuno\b'): base='Romper'
+    # Dec 2026: one 'Bodysuit' style; sleeve / kimono / singletsuit are sub-styles (see classify_substyle)
     elif has(r'bodysuit|singletsuit'):
-        base='Merino Bodysuit' if is_mer else ('LS Bodysuit' if is_ls else 'SS Bodysuit')
+        base='Merino Bodysuit' if is_mer else 'Bodysuit'
     elif has(r'shortalls?'): base='Shortalls'   # must sit before Overalls and Shorts
     elif has(r'overall|dungaree'): base='Overalls'
     elif has(r'bloomer'): base='Bloomers'
     # Nov 2026: merino-only brands' jumpers/pullovers/sweatshirts/hoodies -> 'Merino Sweatshirt/Jumper'
     # (previously nothing ever produced this style, so they all fell into Knitwear)
     elif vendor_norm in MERINO_NAME_BRANDS and has(r'jumper|pullover|sweater|sweatshirt|jersey|hoodie') and not has(r'cardigan|cardi'): base='Merino Sweatshirt/Jumper'
-    elif has(r'cardigan|cardi|knit|jumper|pullover|knitwear'): base='Knitwear'
+    elif has(r'cardigan|cardi|knit|jumper|pullover|knitwear|\bpepi\b'): base='Knitwear'   # Dec 2026: pepi pants -> Knitwear > Pants
     elif has(r'sweatshirt|hoodie|sweat|trackie|jogger'): base='Sweats/Hoodies'
     elif has(r'jacket|shacket|bomber|puffer|coat|vest|rainwear|rain all in one|pram suit|snowsuit'): base='Jacket'
     elif has(r'dress'): base='Merino Dress' if is_mer else 'Dress'
@@ -295,7 +299,22 @@ def classify_substyle(style, title, brand):
     if style=='Merino Bodysuit':
         if has(r'singletsuit'): return 'Singletsuit'
         return ''
+    if style=='Bodysuit':   # Dec 2026
+        if has(r'kimono'): return 'Kimono'
+        if has(r'singletsuit'): return 'Singletsuit'
+        if has(r'long sleeve|\bls\b'): return 'Long Sleeve'
+        if has(r'short sleeve|\bss\b'): return 'Short Sleeve'
+        return ''
+    if style=='Romper':     # Dec 2026: Nature Baby named styles
+        if has(r'lottie'): return 'Lottie'
+        if has(r'tilly'): return 'Tilly'
+        if has(r'\bjuno\b'): return 'Juno'
+        return ''
     if style=='Zipsuit/Onesie':
+        # Dec 2026: Nature Baby named styles first
+        if has(r'stretch\s*(?:&|and|n|\+)?\s*grow'): return 'Stretch & Grow'
+        if has(r'dreamland'): return 'Dreamlands'
+        if has(r'henley'): return 'Henley PJ Suit'
         if has(r'zipsuit'): return 'Zipsuit'
         if has(r'onesie'): return 'Onesie'
         return ''
@@ -451,7 +470,14 @@ if __name__=='__main__':
             lst=subs.setdefault(p[1],[])
             if p[2] not in lst: lst.append(p[2])
     for k in subs: subs[k]=sorted(subs[k])
+    # Dec 2026: LS/SS Bodysuit merged into one 'Bodysuit' style with sub-styles in this order
+    subs.pop('LS Bodysuit',None); subs.pop('SS Bodysuit',None)
+    BODY_ORDER=['Long Sleeve','Short Sleeve','Kimono','Singletsuit']
+    subs['Bodysuit']=BODY_ORDER+[s for s in subs.get('Bodysuit',[]) if s not in BODY_ORDER]
     out['substyles']=subs
+    st=[s for s in LIVE.get('styles',[]) if s not in ('LS Bodysuit','SS Bodysuit')]
+    if 'Bodysuit' not in st: st.append('Bodysuit')
+    out['styles']=sorted(st,key=str.lower)
     br=copy.deepcopy(LIVE['brand_rates'])
     sh=br.get('seed heritage')
     if sh and 'variants' in sh:
@@ -461,5 +487,6 @@ if __name__=='__main__':
             elif 'core' in lbl or 'logo' in lbl: v['pkey']='Seed core logo'
     out['brand_rates']=br
     json.dump(out,open(OUT,'w'),ensure_ascii=False,separators=(',',':'))
-    json.dump(sorted(set(flags)),open('/home/claude/brand_flags.json','w'),ensure_ascii=False,indent=1)
+    import os
+    json.dump(sorted(set(flags)),open(os.path.join(os.path.dirname(os.path.abspath(OUT)),'brand_flags.json'),'w'),ensure_ascii=False,indent=1)
     print("WROTE",OUT,"flags:",len(set(flags)))
