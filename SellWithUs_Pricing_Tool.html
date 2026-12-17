@@ -359,6 +359,52 @@ const ACCEPTED_BRANDS = Object.values(PRICING_DATA.brand_rates||{})
     }
   });
 })();
+// ---- Dec 2026: merged styles, with sleeve/type as sub-styles ----
+// "Bodysuit" replaces LS/SS Bodysuit and "Top" replaces SS/LS Top. Dress and
+// Swimwear get fixed sub-style lists. Older pricing data still has the old
+// styles, so fold them in here. A thin sub-style falls back to the whole pool.
+const MERGED_STYLES={
+  'Bodysuit':{from:{'LS Bodysuit':'Long Sleeve','SS Bodysuit':'Short Sleeve'}, subs:['Long Sleeve','Short Sleeve','Kimono','Singletsuit']},
+  'Top':     {from:{'SS Top':'Short Sleeve','LS Top':'Long Sleeve'},           subs:['Short Sleeve','Long Sleeve','Singlet/Tank','Shirt/Blouse']}
+};
+const FIXED_SUBS={
+  'Dress':['Long Sleeve','Short Sleeve','Pinafore','Tulle'],
+  'Swimwear':['Swimsuit','Swim Set','Swim Separates']
+};
+function legacyStyle(style,substyle){
+  for(const [ns,m] of Object.entries(MERGED_STYLES)){
+    if(m.from[style]) return [ns, substyle||m.from[style]];
+  }
+  return [style,substyle];
+}
+(function normaliseMergedStyles(){
+  const old=new Set(); Object.values(MERGED_STYLES).forEach(m=>Object.keys(m.from).forEach(s=>old.add(s)));
+  const hadOldTop=(PRICING_DATA.styles||[]).some(s=>s==='SS Top'||s==='LS Top');
+  const st=(PRICING_DATA.styles||[]).filter(s=>!old.has(s));
+  Object.keys(MERGED_STYLES).forEach(s=>{ if(st.indexOf(s)<0) st.push(s); });
+  st.sort((a,b)=>a.toLowerCase().localeCompare(b.toLowerCase()));
+  PRICING_DATA.styles=st;
+  const subs=PRICING_DATA.substyles=PRICING_DATA.substyles||{};
+  const order=Object.assign({},FIXED_SUBS);
+  Object.entries(MERGED_STYLES).forEach(([s,m])=>{ order[s]=m.subs; Object.keys(m.from).forEach(o=>delete subs[o]); });
+  Object.entries(order).forEach(([s,l])=>{ const cur=subs[s]||[]; subs[s]=l.concat(cur.filter(x=>l.indexOf(x)<0)); });
+  // Old data: SS Top / LS Top were real, separate pools. Pool them into "Top" and
+  // also keep each as Top > Short Sleeve / Long Sleeve so sleeve prices survive.
+  if(hadOldTop){
+    ['size_ref','bs_ref','ss_ref','bss_ref','tog_ref'].forEach(t=>{ if(!PRICING_DATA[t]) PRICING_DATA[t]={}; });
+    const add=(t,k,v)=>{ PRICING_DATA[t][k]=mergeEntry(PRICING_DATA[t][k],v); };
+    const T=MERGED_STYLES['Top'].from;
+    ['size_ref','bs_ref','ss_ref','bss_ref','tog_ref'].forEach(t=>{
+      Object.keys(PRICING_DATA[t]).forEach(k=>{
+        const m=k.match(/^(.*?)\|(SS Top|LS Top)(\|.*)?$/); if(!m) return;
+        const v=PRICING_DATA[t][k];
+        add(t, m[1]+'|Top'+(m[3]||''), v);
+        if(t==='size_ref') add('ss_ref', m[1]+'|Top|'+T[m[2]]+(m[3]||''), v);
+        if(t==='bs_ref')   add('bss_ref',m[1]+'|Top|'+T[m[2]], v);
+      });
+    });
+  }
+})();
 PRICING_DATA.styles.forEach(s=>{const o=document.createElement('option');o.value=s;o.textContent=s;$('style').appendChild(o);});
 Object.keys(PRICING_DATA.cond).forEach((c,i)=>{const o=document.createElement('option');o.value=c;o.textContent=c;if(c==='EUC')o.selected=true;$('cond').appendChild(o);});
 ['NB','0-3m','3-6m','6-12m','12-18m','18-24m','1y','2y','3y','4y','5y','6y','7y','8y'].forEach(s=>{const o=document.createElement('option');o.value=s;$('sizelist').appendChild(o);});
@@ -691,7 +737,7 @@ function lookupCore(brand,style,size,cond,substyle,tog,pkey){
   brand=canonBrand(brand);
   style=canonStyle(style);
   // Route both sleeve variants to the unified Bodysuit pool.
-  if(style==='SS Bodysuit' || style==='LS Bodysuit') style='Bodysuit';
+  [style,substyle]=legacyStyle(style,substyle);   // old LS/SS Bodysuit or SS/LS Top -> merged style + sleeve sub-style
   // Merino Bodysuit: Long Sleeve / Short Sleeve were never distinguished in the
   // data, so those sub-styles price off the whole Merino Bodysuit pool (drop the
   // sleeve sub-style). Singletsuit IS tagged in titles, so it keeps its own data.
@@ -943,7 +989,7 @@ function tryThisCore(brand,style,size,substyle,tog,pkey){
   if(!brand||!style) return null;
   brand=canonBrand(brand);
   style=canonStyle(style);
-  if(style==='SS Bodysuit' || style==='LS Bodysuit') style='Bodysuit';
+  [style,substyle]=legacyStyle(style,substyle);   // old LS/SS Bodysuit or SS/LS Top -> merged style + sleeve sub-style
   if(style==='Merino Bodysuit' && (substyle==='Long Sleeve' || substyle==='Short Sleeve')) substyle='';
   if(pkey){
     const cpk=canonBrand(pkey);
@@ -1328,10 +1374,11 @@ function startEdit(i){
   const rs=$('rate');
   if(it.rateIdx!=null && it.rateIdx>=0 && it.rateIdx<rs.options.length) rs.selectedIndex=it.rateIdx;
   setComps=it.components?it.components.map(c=>({...c})):[];
-  $('style').value=it.style;
+  const [eStyle,eSub]=legacyStyle(it.style,it.substyle);
+  $('style').value=eStyle;
   refreshSubstyleOptions();                 // also switches the set builder on/off
   if(!it.components){
-    $('substyle').value=it.substyle||'';
+    $('substyle').value=eSub||'';
     refreshTogOptions();
     $('tog').value=it.tog||'';
   }
@@ -1405,6 +1452,7 @@ const WEBSITE_TYPE = {
   'Footwear':'Footwear',
   'Jacket':'Jackets & Rainwear',
   'Knitwear':'Knitwear',
+  'Bodysuit':'Bodysuits',
   'LS Bodysuit':'Bodysuits',
   'LS Top':'Long Sleeve Top',
   'Matching Set':'Matching Sets',
@@ -1430,8 +1478,9 @@ const WEBSITE_TYPE = {
   'Wondersuit':'Rompers & Onesies',
   'Zipsuit/Onesie':'Rompers & Onesies'
 };
-function websiteType(style){
+function websiteType(style,substyle){
   if(!style) return '';
+  if(style==='Top') return substyle==='Long Sleeve' ? 'Long Sleeve Top' : 'Short Sleeve Tops';
   if(WEBSITE_TYPE[style]) return WEBSITE_TYPE[style];
   if(/^merino/i.test(style)) return 'Merino & Thermals'; // safety net
   return style; // unknown style: fall back to raw so it's visible/catchable
@@ -1473,6 +1522,8 @@ const STYLE_CATEGORY = {
   'Footwear': CAT.shoes,
   'Jacket': CAT.jacket,
   'Knitwear': CAT.sweater,
+  'Bodysuit': CAT.bodysuit,
+  'Top': CAT.sstop,
   'LS Bodysuit': CAT.bodysuit,
   'LS Top': CAT.sstop,
   'Matching Set': CAT.outfit,
@@ -1724,7 +1775,7 @@ $('csvbtn').addEventListener('click',()=>{
     const price=it.price!=null?Number(it.price).toFixed(2):'';
     const costItem=it.cost!=null?Number(it.cost).toFixed(2):'';
     const row=[
-      handle, title, body, stripBrackets(it.brand), shopifyCategory(it.style), websiteType(it.style), tags, 'FALSE',
+      handle, title, body, stripBrackets(it.brand), shopifyCategory(it.style), websiteType(it.style,it.substyle), tags, 'FALSE',
       'Title','Default Title','consignment','shopify','1',
       'deny','manual', price,
       costItem,
