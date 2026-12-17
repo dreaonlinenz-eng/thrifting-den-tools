@@ -947,6 +947,11 @@ function lookupCore(brand,style,size,cond,substyle,tog,pkey){
     if(bsshit){
       return {price:round50(bsshit.p*mult), conf:'low', n:bsshit.n, basis:substyle+' · few examples'};
     }
+    // Dec 2026: a Cardigan or Jumper with no data of its own must not borrow the
+    // general Top price (mostly tees). Show 'no data' so it's priced by hand.
+    if(/^(?:(?:Merino|Knitwear) )?Top$/.test(style) && (substyle==='Cardigan' || substyle==='Jumper')){
+      return {price:null, conf:'none', n:0, basis:'no '+substyle.toLowerCase()+' data yet'};
+    }
     // else: fall through to plain style tables below
   }
 
