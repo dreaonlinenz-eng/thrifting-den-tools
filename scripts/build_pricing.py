@@ -52,7 +52,9 @@ Locked recipe (Sep 2026 build, verified):
  - Dec 2026 FABRIC: Knitwear and Merino are no longer styles. Fabric comes from the title ('merino' or a
    merino-only brand = Merino, which beats 'knit'; 'knit'/'knitwear'/'pepi'/'crochet' = Knitwear) and table keys
    use '<Fabric> <Style>' (e.g. 'Merino Bodysuit|Long Sleeve', 'Knitwear Pants/Leggings|Pants'). Output gets
-   "fabrics": ["Merino","Knitwear"]. Cardigans and jumpers are Top > Cardigan / Jumper; knit vests -> Jacket > Vest.
+   "fabrics": ["Merino","Knitwear"]. Cardigans are Top > Cardigan; knit vests -> Jacket > Vest.
+ - Dec 2026 (Drea): jumpers/pullovers/sweaters/sweatshirts/hoodies -> Sweats/Hoodies (sub-styles Sweatshirt, Hoodie,
+   Jumper); trackies/trackpants/joggers/sweatpants -> Pants/Leggings > Trackpants.
 """
 import sys, re, json, collections, copy
 import pandas as pd, numpy as np
@@ -218,8 +220,10 @@ def classify_style(title_no_brand, vendor_norm):
     elif has(r'overall|dungaree'): base='Overalls'
     elif has(r'bloomer'): base='Bloomers'
     # Dec 2026: cardigans and jumpers are Top sub-styles (fabric Knitwear/Merino is separate, see classify_style)
-    elif has(r'cardigan|\bcardi\b|bolero|jumper|pullover|sweater') and not has(r'sweatshirt|hoodie'): base='Top'
-    elif has(r'sweatshirt|hoodie|sweat|trackie|jogger'): base='Sweats/Hoodies'
+    # Dec 2026 (Drea): trackies -> Pants/Leggings > Trackpants; jumpers/pullovers/sweatshirts/hoodies -> Sweats/Hoodies
+    elif has(r'trackie|track ?pant|jogger|sweat ?pant'): base='Pants/Leggings'
+    elif has(r'cardigan|\bcardi\b|bolero') and not has(r'sweatshirt|hoodie'): base='Top'
+    elif has(r'sweatshirt|hoodie|sweat|jumper|pullover'): base='Sweats/Hoodies'
     elif has(r'jacket|shacket|bomber|puffer|coat|vest|rainwear|rain all in one|pram suit|snowsuit'): base='Jacket'
     elif has(r'dress'): base='Dress'
     elif has(r'skirt|skort'): base='Skirt'
@@ -284,13 +288,14 @@ def classify_substyle(style, title, brand):
         if has(r'knit'): return 'Knit Jacket'
         return ''
     if style=='Pants/Leggings':
+        if has(r'trackie|track ?pant|jogger|sweat ?pant'): return 'Trackpants'
         if has(r'denim|jeans'): return 'Denim'
         if has(r'legging|jegging'): return 'Leggings'
         if has(r'pants|trouser|chino|harem'): return 'Pants'
         return ''
     if style=='Sweats/Hoodies':
         if has(r'hoodie|hood\b'): return 'Hoodie'
-        if has(r'trackie|trackpant|jogger|track pant'): return 'Trackpants'
+        if has(r'jumper|pullover|sweater|jersey'): return 'Jumper'
         if has(r'sweat'): return 'Sweatshirt'
         return ''
     if style=='Footwear':
@@ -323,7 +328,6 @@ def classify_substyle(style, title, brand):
         return ''
     if style=='Top':        # Dec 2026 (titles with no sleeve stated price off the whole Top pool)
         if has(r'cardigan|\bcardi\b|bolero'): return 'Cardigan'
-        if has(r'jumper|pullover|jersey|sweater'): return 'Jumper'
         if has(r'singlet|\btank'): return 'Singlet/Tank'
         if has(r'blouse|(?<![a-z])(?<!t-)(?<!t )(?<!polo )shirt'): return 'Shirt/Blouse'
         if has(r'long sleeve|\bls\b'): return 'Long Sleeve'
@@ -509,7 +513,9 @@ if __name__=='__main__':
     OLD_STYLES={'LS Bodysuit','SS Bodysuit','LS Top','SS Top','Knitwear'}
     for k in list(subs):
         if k in OLD_STYLES or split_fabric(k)[0]: subs.pop(k)
-    subs['Top']=['Short Sleeve','Long Sleeve','Singlet/Tank','Shirt/Blouse','Cardigan','Jumper']+[x for x in subs.get('Top',[]) if x not in ('Short Sleeve','Long Sleeve','Singlet/Tank','Shirt/Blouse','Cardigan','Jumper','Kimono/Wrap','Singlet')]
+    subs['Top']=['Short Sleeve','Long Sleeve','Singlet/Tank','Shirt/Blouse','Cardigan']+[x for x in subs.get('Top',[]) if x not in ('Short Sleeve','Long Sleeve','Singlet/Tank','Shirt/Blouse','Cardigan','Jumper','Kimono/Wrap','Singlet')]
+    subs['Sweats/Hoodies']=['Sweatshirt','Hoodie','Jumper']+[x for x in subs.get('Sweats/Hoodies',[]) if x not in ('Sweatshirt','Hoodie','Jumper','Trackpants')]
+    subs['Pants/Leggings']=['Pants','Leggings','Denim','Trackpants']+[x for x in subs.get('Pants/Leggings',[]) if x not in ('Pants','Leggings','Denim','Trackpants')]
     out['substyles']=subs
     out['fabrics']=list(FABRICS)   # the tools read this to know the tables use '<Fabric> <Style>' keys
     st=[s for s in LIVE.get('styles',[]) if s not in OLD_STYLES and not split_fabric(s)[0]]

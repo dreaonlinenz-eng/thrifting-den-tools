@@ -435,7 +435,7 @@ const ACCEPTED_BRANDS = (function(){
 // styles, so fold them in here. A thin sub-style falls back to the whole pool.
 const MERGED_STYLES={
   'Bodysuit':{from:{'LS Bodysuit':'Long Sleeve','SS Bodysuit':'Short Sleeve'}, subs:['Long Sleeve','Short Sleeve','Kimono','Singletsuit']},
-  'Top':     {from:{'SS Top':'Short Sleeve','LS Top':'Long Sleeve'},           subs:['Short Sleeve','Long Sleeve','Singlet/Tank','Shirt/Blouse','Cardigan','Jumper']}
+  'Top':     {from:{'SS Top':'Short Sleeve','LS Top':'Long Sleeve'},           subs:['Short Sleeve','Long Sleeve','Singlet/Tank','Shirt/Blouse','Cardigan']}
 };
 // ---- Dec 2026: Knitwear / Merino is its own pick, not a style ----
 // The pricing tables key fabric items as '<Fabric> <Style>' (e.g. 'Merino Bodysuit',
@@ -452,8 +452,8 @@ function splitFabric(style){
   return ['',style];
 }
 // Old (pre-Dec 2026) styles that don't follow the '<Fabric> <Style>' pattern
-const OLD_FABRIC_STYLES={'Merino Legging':['Merino','Pants/Leggings','Leggings'],'Merino Sweatshirt/Jumper':['Merino','Top','Jumper']};
-const OLD_KNIT_SUBS={'Cardigan':['Top','Cardigan'],'Jersey/Jumper':['Top','Jumper'],'Top':['Top',''],'Vest':['Jacket','Vest'],
+const OLD_FABRIC_STYLES={'Merino Legging':['Merino','Pants/Leggings','Leggings'],'Merino Sweatshirt/Jumper':['Merino','Sweats/Hoodies','Jumper']};
+const OLD_KNIT_SUBS={'Cardigan':['Top','Cardigan'],'Jersey/Jumper':['Sweats/Hoodies','Jumper'],'Top':['Top',''],'Vest':['Jacket','Vest'],
   'Dress':['Dress',''],'Matching Set':['Matching Set',''],'Onesie':['Zipsuit/Onesie','Onesie'],'Overalls':['Overalls',''],
   'Romper':['Romper',''],'Shorts/Skirts':['Shorts',''],'Pants':['Pants/Leggings','Pants'],'Bodysuit':['Bodysuit','']};
 // A saved item's style (old or new) -> [style, knitwear/merino, sub-style] for the form
@@ -463,12 +463,17 @@ function splitItemStyle(style,substyle){
   let [f,s]=splitFabric(style);
   [s,substyle]=legacyStyle(s,substyle);
   if(s==='Top' && substyle==='Singlet') substyle='Singlet/Tank';
+  if(s==='Top' && substyle==='Jumper') s='Sweats/Hoodies';                 // Dec 2026 move
+  if(s==='Sweats/Hoodies' && substyle==='Trackpants') s='Pants/Leggings';  // Dec 2026 move
   return [s,f,substyle];
 }
 const FIXED_SUBS={
   'Dress':['Long Sleeve','Short Sleeve','Pinafore','Tulle'],
-  'Swimwear':['Swimsuit','Swim Set','Swim Separates']
+  'Swimwear':['Swimsuit','Swim Set','Swim Separates'],
+  'Sweats/Hoodies':['Sweatshirt','Hoodie','Jumper'],      // Dec 2026: jumpers live here, not under Top
+  'Pants/Leggings':['Pants','Leggings','Denim','Trackpants'] // Dec 2026: trackies moved from Sweats/Hoodies
 };
+const DROPPED_SUBS={'Sweats/Hoodies':['Trackpants'],'Top':['Jumper']};
 function legacyStyle(style,substyle){
   for(const [ns,m] of Object.entries(MERGED_STYLES)){
     if(m.from[style]) return [ns, substyle||m.from[style]];
@@ -485,7 +490,7 @@ function legacyStyle(style,substyle){
   const subs=PRICING_DATA.substyles=PRICING_DATA.substyles||{};
   const order=Object.assign({},FIXED_SUBS);
   Object.entries(MERGED_STYLES).forEach(([s,m])=>{ order[s]=m.subs; Object.keys(m.from).forEach(o=>delete subs[o]); });
-  Object.entries(order).forEach(([s,l])=>{ const cur=subs[s]||[]; subs[s]=l.concat(cur.filter(x=>l.indexOf(x)<0)); });
+  Object.entries(order).forEach(([s,l])=>{ const cur=subs[s]||[], drop=DROPPED_SUBS[s]||[]; subs[s]=l.concat(cur.filter(x=>l.indexOf(x)<0 && drop.indexOf(x)<0)); });
   // Old data: SS Top / LS Top were real, separate pools. Pool them into "Top" and
   // also keep each as Top > Short Sleeve / Long Sleeve so sleeve prices survive.
   if(hadOldTop){
@@ -803,18 +808,17 @@ function mergeEntry(a,b){
     const parts=k.split('|'); if(parts.length<2) return;
     const brand=parts[0], style=parts[1], v=D[t][k];
     if(OLD_FABRIC_STYLES[style]){
-      // Merino Legging is the whole Merino Pants/Leggings pool (no separate Leggings
-      // sub-style data, so Leggings prices off the pool exactly as before). Merino
-      // Sweatshirt/Jumper only becomes Merino Top > Jumper, so 'Top + Merino' with no
-      // sub-style still prices off merino tops alone, as it does today.
+      // The whole old style becomes the new style's pool (no separate sub-style data,
+      // so e.g. Leggings / Jumper price off that pool exactly as before).
       const [f,s,ss]=OLD_FABRIC_STYLES[style], ns=f+' '+s, rest=parts.slice(2);
-      if(style==='Merino Legging') add(t,[brand,ns].concat(rest).join('|'),v);
-      else if(subTable[t]) add(subTable[t],[brand,ns,ss].concat(rest).join('|'),v);
+      add(t,[brand,ns].concat(rest).join('|'),v);
     } else if(style==='Knitwear'){
       if(t==='size_ref'||t==='bs_ref'){ add(t,[brand,'Knitwear Top'].concat(parts.slice(2)).join('|'),v); return; }
       const m=OLD_KNIT_SUBS[parts[2]]||['Top',parts[2]], ns='Knitwear '+m[0], rest=parts.slice(3);
       if(m[1]) add(t,[brand,ns,m[1]].concat(rest).join('|'),v);
       if(m[0]!=='Top' && poolTable[t]) add(poolTable[t],[brand,ns].concat(rest).join('|'),v);
+    } else if(style==='Sweats/Hoodies' && parts[2]==='Trackpants' && (t==='ss_ref'||t==='bss_ref')){
+      add(t,[brand,'Pants/Leggings','Trackpants'].concat(parts.slice(3)).join('|'),v);   // Dec 2026 move
     } else if(style==='Merino Top' && parts[2]==='Singlet' && (t==='ss_ref'||t==='bss_ref')){
       add(t,[brand,style,'Singlet/Tank'].concat(parts.slice(3)).join('|'),v);
     }
@@ -947,9 +951,9 @@ function lookupCore(brand,style,size,cond,substyle,tog,pkey){
     if(bsshit){
       return {price:round50(bsshit.p*mult), conf:'low', n:bsshit.n, basis:substyle+' · few examples'};
     }
-    // Dec 2026: a Cardigan or Jumper with no data of its own must not borrow the
+    // Dec 2026: a Cardigan with no data of its own must not borrow the
     // general Top price (mostly tees). Show 'no data' so it's priced by hand.
-    if(/^(?:(?:Merino|Knitwear) )?Top$/.test(style) && (substyle==='Cardigan' || substyle==='Jumper')){
+    if(/^(?:(?:Merino|Knitwear) )?Top$/.test(style) && substyle==='Cardigan'){
       return {price:null, conf:'none', n:0, basis:'no '+substyle.toLowerCase()+' data yet'};
     }
     // else: fall through to plain style tables below
@@ -1633,6 +1637,7 @@ const WEBSITE_TYPE = {
 function websiteType(style,substyle){
   if(!style) return '';
   if(style==='Top') return substyle==='Long Sleeve' ? 'Long Sleeve Top' : 'Short Sleeve Tops';
+  if(substyle==='Trackpants' && style==='Pants/Leggings') return 'Sweats & Hoodies'; // website collections unchanged for trackies
   if(WEBSITE_TYPE[style]) return WEBSITE_TYPE[style];
   if(/^merino/i.test(style)) return 'Merino & Thermals'; // safety net
   if(/^knitwear /i.test(style)) return 'Knitwear';      // Dec 2026: knit items keep the Knitwear product type
@@ -1706,7 +1711,8 @@ function shopifyCategory(style,substyle){
   if(!style) return '';
   const plain=splitItemStyle(style,substyle);
   if(plain[0]==='Top' && plain[2]==='Cardigan') return CAT.cardigan;
-  if(plain[0]==='Top' && plain[2]==='Jumper') return CAT.sweater;
+  if(plain[0]==='Sweats/Hoodies' && plain[2]==='Jumper') return CAT.sweater;
+  if(plain[0]==='Sweats/Hoodies' && plain[2]==='Hoodie') return CAT.hoodie;
   if(!STYLE_CATEGORY[style] && STYLE_CATEGORY[plain[0]]) return STYLE_CATEGORY[plain[0]];
   return STYLE_CATEGORY[style] || ''; // blank = importer leaves it unset for manual review
 }
