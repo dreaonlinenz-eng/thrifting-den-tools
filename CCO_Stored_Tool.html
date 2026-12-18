@@ -187,8 +187,8 @@ datalist{position:absolute}
         <select id="substyle"><option value="">Any / not sure</option></select>
       </div>
       <div class="substyle-wrap" id="knitmerWrap">
-        <label for="knitmer">Knitwear / Merino <span style="font-weight:500;text-transform:none;letter-spacing:0;color:var(--muted)">(leave blank if neither)</span></label>
-        <select id="knitmer"><option value="">Neither</option><option value="Knitwear">Knitwear</option><option value="Merino">Merino</option></select>
+        <label for="knitmer">Fabric / Type <span style="font-weight:500;text-transform:none;letter-spacing:0;color:var(--muted)">(leave blank if neither)</span></label>
+        <select id="knitmer"><option value="">Neither</option><option value="Knitwear">Knitwear</option><option value="Merino">Merino</option><option value="Denim">Denim</option><option value="Tulle">Tulle</option><option value="Linen">Linen</option><option value="Rainwear">Rainwear</option></select>
       </div>
       <div class="substyle-wrap" id="togWrap">
         <label for="tog">Tog / weight <span style="font-weight:500;text-transform:none;letter-spacing:0;color:var(--muted)">(optional)</span></label>
@@ -456,7 +456,7 @@ const MERGED_STYLES={
 // The pricing tables key fabric items as '<Fabric> <Style>' (e.g. 'Merino Bodysuit',
 // 'Knitwear Pants/Leggings'). The form shows Style and Knitwear/Merino separately and
 // joins them for lookups; saved items keep the joined name (e.g. 'Merino Top').
-const FABRIC_TYPES=['Merino','Knitwear'];
+const FABRIC_TYPES=['Merino','Knitwear','Denim','Tulle','Linen','Rainwear'];   // Dec 2026: Denim/Tulle/Linen/Rainwear added (Drea)
 const NO_FABRIC_STYLES=['Matching Set','Bundle','Wondersuit'];
 const MERINO_ONLY_BRANDS=['merino kids','merino country','mokopuna merino','babu','woolbabe','little flock of horrors','superfit','dimples','north south merino'];
 function joinFabric(style,fab){
@@ -480,15 +480,20 @@ function splitItemStyle(style,substyle){
   if(s==='Top' && substyle==='Singlet') substyle='Singlet/Tank';
   if(s==='Top' && substyle==='Jumper') s='Sweats/Hoodies';                 // Dec 2026 move
   if(s==='Sweats/Hoodies' && substyle==='Trackpants') s='Pants/Leggings';  // Dec 2026 move
+  // Dec 2026: these sub-styles became fabrics
+  if(!f && SUB_TO_FABRIC[s+'|'+substyle]){ f=SUB_TO_FABRIC[s+'|'+substyle]; substyle=''; }
   return [s,f,substyle];
 }
 const FIXED_SUBS={
-  'Dress':['Long Sleeve','Short Sleeve','Pinafore','Tulle'],
+  'Dress':['Long Sleeve','Short Sleeve','Pinafore'],
+  'Jacket':['Puffer','Vest','Fleece','Faux Fur/Sherpa','Windbreaker','Snowsuit/Pram Suit','Knit Jacket'],  // Dec 2026 (Drea)
   'Swimwear':['Swimsuit','Swim Set','Swim Separates'],
   'Sweats/Hoodies':['Sweatshirt','Hoodie','Jumper'],      // Dec 2026: jumpers live here, not under Top
-  'Pants/Leggings':['Pants','Leggings','Denim','Trackpants'] // Dec 2026: trackies moved from Sweats/Hoodies
+  'Pants/Leggings':['Pants','Leggings','Trackpants'] // Dec 2026: trackies moved from Sweats/Hoodies; Denim is a fabric now
 };
-const DROPPED_SUBS={'Sweats/Hoodies':['Trackpants'],'Top':['Jumper']};
+const DROPPED_SUBS={'Sweats/Hoodies':['Trackpants'],'Top':['Jumper'],'Jacket':['Denim','Rainwear'],'Pants/Leggings':['Denim'],'Dress':['Tulle']};
+// Dec 2026: old sub-styles that are now fabric picks ('<Style>|<Sub>' -> fabric)
+const SUB_TO_FABRIC={'Jacket|Denim':'Denim','Jacket|Rainwear':'Rainwear','Pants/Leggings|Denim':'Denim','Dress|Tulle':'Tulle'};
 function legacyStyle(style,substyle){
   for(const [ns,m] of Object.entries(MERGED_STYLES)){
     if(m.from[style]) return [ns, substyle||m.from[style]];
@@ -825,6 +830,22 @@ function mergeEntry(a,b){
       add(t,[brand,style,'Singlet/Tank'].concat(parts.slice(3)).join('|'),v);
     }
   }); });
+})();
+// ---- Dec 2026: Jacket > Denim/Rainwear, Pants > Denim, Dress > Tulle -> fabric pools ----
+// Files built before Denim/Tulle/Linen/Rainwear were fabrics keep these as sub-styles.
+// Copy that sub-style data into the '<Fabric> <Style>' pools (e.g. 'Denim Jacket') so
+// picking the fabric prices exactly like the old sub-style did.
+(function remapSubFabrics(){
+  const D=PRICING_DATA; if((D.fabrics||[]).indexOf('Denim')>=0) return;
+  ['size_ref','bs_ref'].forEach(t=>{ if(!D[t]) D[t]={}; });
+  const add=(t,k,v)=>{ D[t][k]=mergeEntry(D[t][k],v); };
+  [['ss_ref','size_ref'],['bss_ref','bs_ref']].forEach(([from,to])=>{
+    Object.keys(D[from]||{}).forEach(k=>{
+      const parts=k.split('|'); if(parts.length<3) return;
+      const f=SUB_TO_FABRIC[parts[1]+'|'+parts[2]]; if(!f) return;
+      add(to,[parts[0],f+' '+parts[1]].concat(parts.slice(3)).join('|'),D[from][k]);
+    });
+  });
 })();
 // ---- Unify SS + LS Bodysuit into a single "Bodysuit" pool ----
 // SS/LS were never distinguished in the product data (only the photo showed
@@ -1278,7 +1299,7 @@ function refresh(){
       const altR = lookup(brand,altStyle,size,cond,substyle,tog,pkey);
       if(altR && altR.price!=null){
         const directionHint = isCurrentMerino ? 'if this is NOT a merino item' : 'if this IS a merino item';
-        altHint = `<div class="meta" style="margin-top:8px">Tip: found a match under <strong>${altStyle}</strong> — ${fmt(altR.price)}. Change Knitwear / Merino ${directionHint}.</div>`;
+        altHint = `<div class="meta" style="margin-top:8px">Tip: found a match under <strong>${altStyle}</strong> — ${fmt(altR.price)}. Change Fabric / Type ${directionHint}.</div>`;
       }
     }
     el.innerHTML=`<div><div class="price-label">Suggested listing</div><div class="price-big">—</div></div>
@@ -1638,6 +1659,9 @@ function websiteType(style,substyle){
   if(WEBSITE_TYPE[style]) return WEBSITE_TYPE[style];
   if(/^merino/i.test(style)) return 'Merino & Thermals'; // safety net
   if(/^knitwear /i.test(style)) return 'Knitwear';      // Dec 2026: knit items keep the Knitwear product type
+  if(/^rainwear /i.test(style)) return 'Jackets & Rainwear';   // Dec 2026: rain overalls/pants/suits too
+  const [fab,plain]=splitFabric(style);
+  if(fab) return websiteType(plain,substyle);            // Denim / Tulle / Linen keep the garment's type
   return style; // unknown style: fall back to raw so it's visible/catchable
 }
 // ---- SHOPIFY PRODUCT CATEGORY (taxonomy) ----
