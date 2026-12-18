@@ -52,7 +52,14 @@ Locked recipe (Sep 2026 build, verified):
  - Dec 2026 FABRIC: Knitwear and Merino are no longer styles. Fabric comes from the title ('merino' or a
    merino-only brand = Merino, which beats 'knit'; 'knit'/'knitwear'/'pepi'/'crochet' = Knitwear) and table keys
    use '<Fabric> <Style>' (e.g. 'Merino Bodysuit|Long Sleeve', 'Knitwear Pants/Leggings|Pants'). Output gets
-   "fabrics": ["Merino","Knitwear"]. Cardigans and jumpers are Top > Cardigan / Jumper; knit vests -> Jacket > Vest.
+   "fabrics": ["Merino","Knitwear"]. Cardigans are Top > Cardigan; knit vests -> Jacket > Vest.
+ - Dec 2026 (Drea): jumpers/pullovers/sweaters/sweatshirts/hoodies -> Sweats/Hoodies (sub-styles Sweatshirt, Hoodie,
+   Jumper); trackies/trackpants/joggers/sweatpants -> Pants/Leggings > Trackpants.
+ - Dec 2026 (Drea): more fabrics: Denim, Tulle, Linen, Rainwear (fabrics = Merino, Knitwear, Denim, Tulle, Linen,
+   Rainwear; one per item, priority Merino > Rainwear > Denim > Tulle > Linen > Knitwear). Jacket > Denim/Rainwear,
+   Pants > Denim and Dress > Tulle sub-styles are gone. Rain one-piece suits/overalls -> Rainwear Overalls, rain pants
+   -> Rainwear Pants/Leggings, Therm all weather onesie/hoodie keep their style. '- tulle' after a dash is a colour.
+   New Jacket sub-styles: Faux Fur/Sherpa, Windbreaker, Snowsuit/Pram Suit.
 """
 import sys, re, json, collections, copy
 import pandas as pd, numpy as np
@@ -183,8 +190,15 @@ MERINO_NAME_BRANDS={norm_brand_key(x) for x in
     ['Merino Kids','Merino Country','Mokopuna Merino','Babu','Woolbabe',
      'Little Flock Of Horrors','Superfit','Dimples','North South Merino']}
 
-FABRICS=('Merino','Knitwear')
+FABRICS=('Merino','Knitwear','Denim','Tulle','Linen','Rainwear')   # Dec 2026: Denim/Tulle/Linen/Rainwear added (Drea)
 NO_FABRIC_STYLES={'Matching Set','Bundle','Other','Wondersuit'}
+RYK_BRANDS={norm_brand_key(x) for x in ['Rock Your Kid','Rock Your Baby']}
+def is_rainwear(t, vendor_norm):
+    # Dec 2026: rain gear (jackets, overalls, pants, one-piece suits, Therm all weather) is the Rainwear fabric
+    if re.search(r'\brain\b|rainwear|raincoat|rain ?shell|\bsplash\b|storm ?jacket|stormlite|overpants|puddle|all weather|waterproof',t): return True
+    if vendor_norm==norm_brand_key('Mud Mates'): return True
+    if vendor_norm in {norm_brand_key('Crywolf'),norm_brand_key('Cry Wolf')} and re.search(r'play jacket|magic jacket',t): return True
+    return False
 def split_fabric(style):
     for f in FABRICS:
         if style.startswith(f+' '): return f, style[len(f)+1:]
@@ -218,9 +232,11 @@ def classify_style(title_no_brand, vendor_norm):
     elif has(r'overall|dungaree'): base='Overalls'
     elif has(r'bloomer'): base='Bloomers'
     # Dec 2026: cardigans and jumpers are Top sub-styles (fabric Knitwear/Merino is separate, see classify_style)
-    elif has(r'cardigan|\bcardi\b|bolero|jumper|pullover|sweater') and not has(r'sweatshirt|hoodie'): base='Top'
-    elif has(r'sweatshirt|hoodie|sweat|trackie|jogger'): base='Sweats/Hoodies'
-    elif has(r'jacket|shacket|bomber|puffer|coat|vest|rainwear|rain all in one|pram suit|snowsuit'): base='Jacket'
+    # Dec 2026 (Drea): trackies -> Pants/Leggings > Trackpants; jumpers/pullovers/sweatshirts/hoodies -> Sweats/Hoodies
+    elif has(r'trackie|track ?pant|jogger|sweat ?pant'): base='Pants/Leggings'
+    elif has(r'cardigan|\bcardi\b|bolero') and not has(r'sweatshirt|hoodie'): base='Top'
+    elif has(r'sweatshirt|hoodie|sweat|jumper|pullover'): base='Sweats/Hoodies'
+    elif has(r'jacket|shacket|blazer|bomber|puffer|coat|vest|rainwear|rain all in one|pram ?suit|snow ?suit|padded suit|windbreaker|wind breaker'): base='Jacket'
     elif has(r'dress'): base='Dress'
     elif has(r'skirt|skort'): base='Skirt'
     elif has(r'swim|togs|rashie|bikini|swimsuit'): base='Swimwear'
@@ -243,7 +259,23 @@ def classify_style(title_no_brand, vendor_norm):
     # Dec 2026: fabric is its own dimension. Merino always wins over knit ('merino knit' = Merino).
     # The pricing tables key the style as '<Fabric> <Style>' (e.g. 'Merino Bodysuit', 'Knitwear Pants/Leggings');
     # the tools show Style + Fabric separately and put them back together for lookups.
-    fabric='Merino' if is_mer else ('Knitwear' if has(r'\bknit|knitwear|\bpepi\b|crochet') else '')
+    # Dec 2026 (Drea): Denim, Tulle, Linen and Rainwear are fabrics too. One fabric per item, in this order:
+    # Merino > Rainwear > Denim > Tulle > Linen > Knitwear.
+    is_rain=is_rainwear(t, vendor_norm)
+    if is_rain:
+        # rain gear keeps its own style: one-piece suits price like rain overalls (~$30), pants stay pants
+        if base in ('Zipsuit/Onesie','Sweats/Hoodies','Footwear','Accessories'): pass   # e.g. Therm all weather onesie/hoodie
+        elif has(r'overall|coverall|rain ?suit|splash ?suit|all in one|jumpsuit|puddle ?suit'): base='Overalls'
+        elif has(r'pants|overpant|trouser'): base='Pants/Leggings'
+        else: base='Jacket'
+    t_nocol=re.sub(r' - [^(]*','',t)   # Jamie Kay etc. use colour names like '- tulle' after a dash
+    if is_mer: fabric='Merino'
+    elif is_rain and base not in ('Footwear','Accessories'): fabric='Rainwear'
+    elif has(r'denim|\bjeans?\b'): fabric='Denim'
+    elif re.search(r'tulle|tutu',t_nocol) or (has(r'circus') and vendor_norm in RYK_BRANDS and base=='Dress'): fabric='Tulle'
+    elif has(r'\blinen'): fabric='Linen'
+    elif has(r'\bknit|knitwear|\bpepi\b|crochet'): fabric='Knitwear'
+    else: fabric=''
     if fabric and base not in NO_FABRIC_STYLES: base=fabric+' '+base
     return base
 
@@ -276,21 +308,23 @@ def classify_substyle(style, title, brand):
         if has(r'cocoon'): return 'Cocoon'
         return ''
     if style=='Jacket':
-        if has(r'denim'): return 'Denim'
-        if has(r'fleece'): return 'Fleece'
-        if has(r'puffer'): return 'Puffer'
-        if has(r'rainwear|raincoat|rain jacket|rain all in one'): return 'Rainwear'
+        # Dec 2026: Denim and Rainwear are fabrics now (not Jacket sub-styles)
+        if has(r'snow ?suit|pram ?suit|padded suit'): return 'Snowsuit/Pram Suit'
+        if has(r'fleece(?! lined)'): return 'Fleece'
+        if has(r'puffer|puffa'): return 'Puffer'
         if has(r'vest'): return 'Vest'
+        if has(r'wind ?breaker'): return 'Windbreaker'
+        if has(r'(?:faux fur|\bfur\b|furry|teddy|sherpa|fluffy|boucle)(?! ?lined| trim)'): return 'Faux Fur/Sherpa'
         if has(r'knit'): return 'Knit Jacket'
         return ''
     if style=='Pants/Leggings':
-        if has(r'denim|jeans'): return 'Denim'
+        if has(r'trackie|track ?pant|jogger|sweat ?pant'): return 'Trackpants'
         if has(r'legging|jegging'): return 'Leggings'
-        if has(r'pants|trouser|chino|harem'): return 'Pants'
+        if has(r'pants|trouser|chino|harem|\bjeans?\b'): return 'Pants'   # Dec 2026: Denim is a fabric now
         return ''
     if style=='Sweats/Hoodies':
         if has(r'hoodie|hood\b'): return 'Hoodie'
-        if has(r'trackie|trackpant|jogger|track pant'): return 'Trackpants'
+        if has(r'jumper|pullover|sweater|jersey'): return 'Jumper'
         if has(r'sweat'): return 'Sweatshirt'
         return ''
     if style=='Footwear':
@@ -323,7 +357,6 @@ def classify_substyle(style, title, brand):
         return ''
     if style=='Top':        # Dec 2026 (titles with no sleeve stated price off the whole Top pool)
         if has(r'cardigan|\bcardi\b|bolero'): return 'Cardigan'
-        if has(r'jumper|pullover|jersey|sweater'): return 'Jumper'
         if has(r'singlet|\btank'): return 'Singlet/Tank'
         if has(r'blouse|(?<![a-z])(?<!t-)(?<!t )(?<!polo )shirt'): return 'Shirt/Blouse'
         if has(r'long sleeve|\bls\b'): return 'Long Sleeve'
@@ -332,7 +365,7 @@ def classify_substyle(style, title, brand):
         return ''
     if style=='Dress':      # Dec 2026
         if has(r'pinafore'): return 'Pinafore'
-        if has(r'tulle|tutu'): return 'Tulle'
+        # Dec 2026: Tulle is a fabric now (incl. Rock Your Kid/Baby circus dresses), see classify_style
         if has(r'long sleeve|\bls\b'): return 'Long Sleeve'
         if has(r'short sleeve|\bss\b'): return 'Short Sleeve'
         return ''
@@ -501,7 +534,7 @@ if __name__=='__main__':
     # Dec 2026: SS/LS Top merged into 'Top'; Dress and Swimwear get sub-styles (fixed order)
     subs.pop('LS Top',None); subs.pop('SS Top',None)
     for k,order in (('Top',['Short Sleeve','Long Sleeve','Singlet/Tank','Shirt/Blouse']),
-                    ('Dress',['Long Sleeve','Short Sleeve','Pinafore','Tulle']),
+                    ('Dress',['Long Sleeve','Short Sleeve','Pinafore']),
                     ('Swimwear',['Swimsuit','Swim Set','Swim Separates'])):
         subs[k]=order+[s for s in subs.get(k,[]) if s not in order]
     out['substyles']=subs
@@ -509,7 +542,13 @@ if __name__=='__main__':
     OLD_STYLES={'LS Bodysuit','SS Bodysuit','LS Top','SS Top','Knitwear'}
     for k in list(subs):
         if k in OLD_STYLES or split_fabric(k)[0]: subs.pop(k)
-    subs['Top']=['Short Sleeve','Long Sleeve','Singlet/Tank','Shirt/Blouse','Cardigan','Jumper']+[x for x in subs.get('Top',[]) if x not in ('Short Sleeve','Long Sleeve','Singlet/Tank','Shirt/Blouse','Cardigan','Jumper','Kimono/Wrap','Singlet')]
+    subs['Top']=['Short Sleeve','Long Sleeve','Singlet/Tank','Shirt/Blouse','Cardigan']+[x for x in subs.get('Top',[]) if x not in ('Short Sleeve','Long Sleeve','Singlet/Tank','Shirt/Blouse','Cardigan','Jumper','Kimono/Wrap','Singlet')]
+    subs['Sweats/Hoodies']=['Sweatshirt','Hoodie','Jumper']+[x for x in subs.get('Sweats/Hoodies',[]) if x not in ('Sweatshirt','Hoodie','Jumper','Trackpants')]
+    subs['Pants/Leggings']=['Pants','Leggings','Trackpants']+[x for x in subs.get('Pants/Leggings',[]) if x not in ('Pants','Leggings','Denim','Trackpants')]
+    # Dec 2026: Denim/Rainwear/Tulle moved to fabrics; new Jacket sub-styles (Drea)
+    JK=['Puffer','Vest','Fleece','Faux Fur/Sherpa','Windbreaker','Snowsuit/Pram Suit','Knit Jacket']
+    subs['Jacket']=JK+[x for x in subs.get('Jacket',[]) if x not in JK+['Denim','Rainwear']]
+    subs['Dress']=[x for x in subs.get('Dress',[]) if x!='Tulle']
     out['substyles']=subs
     out['fabrics']=list(FABRICS)   # the tools read this to know the tables use '<Fabric> <Style>' keys
     st=[s for s in LIVE.get('styles',[]) if s not in OLD_STYLES and not split_fabric(s)[0]]
