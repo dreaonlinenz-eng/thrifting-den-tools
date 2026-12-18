@@ -221,6 +221,8 @@ def classify_style(title_no_brand, vendor_norm):
     elif has(r'swim|togs|rashie|rash ?(?:top|vest|suit|guard)|bikini|bathers|tankini'): base='Swimwear'
     elif has(r'\b\d+\s*(?:piece|pack)\b|\bx\d+\b|mystery|mixed brand'): base='Bundle'
     elif has(r'\bset\b|piece set|matching set'): base='Matching Set'
+    # Dec 2026: 'dress + bloomers' / 'top & bloomers' (no word 'set') are 2-piece sets, not Bloomers (Quincy Mae etc.)
+    elif has(r'(?:dress|top|tee|blouse|shirt|tunic|peplum|singlet|tank|cami)\s*(?:&|\+|and|with)\s*(?:matching\s+)?bloomers?'): base='Matching Set'
     elif has(r'sunsuit|sun suit'): base='Romper'   # Dec 2026 (Drea): sunsuits are a 'fancier bodysuit' -> Romper
     elif has(r'playsuit|summer suit|jumpsuit|boiler ?suit'): base='Playsuit'
     # Dec 2026: Nature Baby lottie suit / tilly suit / juno romper -> Romper (lottie + tilly titles used to fall to 'Other')
