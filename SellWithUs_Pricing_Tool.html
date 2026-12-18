@@ -1591,7 +1591,6 @@ const WEBSITE_TYPE = {
 function websiteType(style,substyle){
   if(!style) return '';
   if(style==='Top') return substyle==='Long Sleeve' ? 'Long Sleeve Top' : 'Short Sleeve Tops';
-  if(substyle==='Trackpants' && style==='Pants/Leggings') return 'Sweats & Hoodies'; // website collections unchanged for trackies
   if(WEBSITE_TYPE[style]) return WEBSITE_TYPE[style];
   if(/^merino/i.test(style)) return 'Merino & Thermals'; // safety net
   if(/^knitwear /i.test(style)) return 'Knitwear';      // Dec 2026: knit items keep the Knitwear product type
