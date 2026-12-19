@@ -521,14 +521,28 @@ Object.keys(PRICING_DATA.cond).forEach((c,i)=>{const o=document.createElement('o
 
 // ---- sub-style: only shown for styles that have them in the data ----
 const SUBSTYLES = PRICING_DATA.substyles || {};   // {} when data pre-dates rebuild
+// Dec 2026 (Drea): brand-only sub-styles, shown only for that brand (they price off the
+// brand's style pool until a rebuild gives them their own sales data).
+const BRAND_SUBS={'nature baby':{'Zipsuit/Onesie':['Stretch & Grow','Dreamlands','Henley PJ Suit'],'Romper':['Lottie','Tilly','Juno']}};
+function brandSubsFor(style){
+  const key=normBrandKey(canonBrand(($('brand').value||'').trim()));
+  const own=(BRAND_SUBS[key]||{})[style]||[];
+  const others=[]; Object.entries(BRAND_SUBS).forEach(([k,m])=>{ if(k!==key) (m[style]||[]).forEach(x=>others.push(x)); });
+  return [own,others];
+}
 function refreshSubstyleOptions(){
   const style=$('style').value;
-  const list=isSetStyle(style)?null:SUBSTYLES[style];
-  const wrap=$('substyleWrap'), sel=$('substyle');
+  let list=isSetStyle(style)?null:SUBSTYLES[style];
+  if(!isSetStyle(style)){
+    const [own,others]=brandSubsFor(style);
+    list=(list||[]).filter(x=>others.indexOf(x)<0 && own.indexOf(x)<0).concat(own);
+  }
+  const wrap=$('substyleWrap'), sel=$('substyle'), prev=sel.value;
   sel.innerHTML='<option value="">Any / not sure</option>';
   if(list && list.length){
     list.forEach(ss=>{const o=document.createElement('option');o.value=ss;o.textContent=ss;sel.appendChild(o);});
     wrap.classList.add('show');
+    if(prev && list.indexOf(prev)>=0) sel.value=prev;
   } else {
     wrap.classList.remove('show');
     sel.value='';
@@ -1358,7 +1372,7 @@ $('substyle').addEventListener('change',()=>{ refreshTogOptions(); refresh(); })
 $('fire').addEventListener('change',()=>{ refreshFireOption(); refresh(); });
 // when brand changes, rebuild the rate picker
 $('brand').addEventListener('input',()=>{ refreshRateOptions(); refresh(); });
-$('brand').addEventListener('change',()=>{ refreshRateOptions(); refresh(); });
+$('brand').addEventListener('change',()=>{ refreshRateOptions(); refreshSubstyleOptions(); refresh(); });
 // Payout type is batch-level: changing it re-computes payout $ for every item
 // already in the list (and the current one via refresh).
 $('payout').addEventListener('change',()=>{
