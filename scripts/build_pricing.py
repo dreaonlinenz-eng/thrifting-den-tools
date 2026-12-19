@@ -348,6 +348,7 @@ def classify_substyle(style, title, brand):
         if has(r'lottie'): return 'Lottie'
         if has(r'tilly'): return 'Tilly'
         if has(r'\bjuno\b'): return 'Juno'
+        if has(r'georgie'): return 'Georgie'   # Drea 19 Dec
         return ''
     if style=='Zipsuit/Onesie':
         # Dec 2026: Nature Baby named styles first
