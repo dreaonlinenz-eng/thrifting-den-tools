@@ -523,7 +523,7 @@ Object.keys(PRICING_DATA.cond).forEach((c,i)=>{const o=document.createElement('o
 const SUBSTYLES = PRICING_DATA.substyles || {};   // {} when data pre-dates rebuild
 // Dec 2026 (Drea): brand-only sub-styles, shown only for that brand (they price off the
 // brand's style pool until a rebuild gives them their own sales data).
-const BRAND_SUBS={'nature baby':{'Zipsuit/Onesie':['Stretch & Grow','Dreamlands','Henley PJ Suit'],'Romper':['Lottie','Tilly','Juno','Georgie']}};
+const BRAND_SUBS={'nature baby':{'Zipsuit/Onesie':['Stretch & Grow','Dreamlands','Henley PJ Suit'],'Romper':['Lottie','Tilly','Juno','Georgie','Quincy','Camper Suit']}};
 function brandSubsFor(style){
   const key=normBrandKey(canonBrand(($('brand').value||'').trim()));
   const own=(BRAND_SUBS[key]||{})[style]||[];

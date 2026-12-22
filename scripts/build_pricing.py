@@ -216,7 +216,7 @@ def classify_style(title_no_brand, vendor_norm):
     # Dec 2026: henley PJ suits are one-piece suits -> Zipsuit/Onesie (sub-style 'Henley PJ Suit'); PJ sets stay Sleepwear
     elif has(r'henley') and has(r'(?:pj|pyjama) ?suit'): base='Zipsuit/Onesie'
     elif has(r'swaddle|sleep ?bag|sleeping bag|\bpj\b|pyjama|gown|nightie|sleepsuit|sleep suit|sleeping suit|sleepwear|cocoon|transition suit'): base='Sleepwear'
-    elif has(r'zipsuit|\bonesie\b|camper suit|grow ?suit|stretch\s+(?:and\s+|n\s+)?grow|dreamlands'): base='Zipsuit/Onesie'
+    elif has(r'zipsuit|\bonesie\b|grow ?suit|stretch\s*(?:&|and|n|\+)?\s*grow|dreamlands?'): base='Zipsuit/Onesie'   # Dec 2026: '&' was missed
     # Dec 2026: swimwear before Bundle/Set/Romper so 'swim set', '2 piece swimsuit', 'one piece swimsuit' stay Swimwear
     elif has(r'swim|togs|rashie|rash ?(?:top|vest|suit|guard)|bikini|bathers|tankini'): base='Swimwear'
     elif has(r'\b\d+\s*(?:piece|pack)\b|\bx\d+\b|mystery|mixed brand'): base='Bundle'
@@ -226,7 +226,7 @@ def classify_style(title_no_brand, vendor_norm):
     elif has(r'sunsuit|sun suit'): base='Romper'   # Dec 2026 (Drea): sunsuits are a 'fancier bodysuit' -> Romper
     elif has(r'playsuit|summer suit|jumpsuit|boiler ?suit'): base='Playsuit'
     # Dec 2026: Nature Baby lottie suit / tilly suit / juno romper -> Romper (lottie + tilly titles used to fall to 'Other')
-    elif has(r'romper|shortie|bubblesuit|balletsuit|one ?piece|terry suit|lois suit|lottie|tilly suit|\bjuno\b'): base='Romper'
+    elif has(r'romper|camper ?suit|shortie|bubblesuit|balletsuit|one ?piece|terry suit|lois suit|lottie|tilly suit|\bjuno\b'): base='Romper'
     # Dec 2026: one 'Bodysuit' style; sleeve / kimono / singletsuit are sub-styles (see classify_substyle)
     elif has(r'bodysuit|singletsuit'):
         base='Bodysuit'
@@ -349,6 +349,8 @@ def classify_substyle(style, title, brand):
         if has(r'tilly'): return 'Tilly'
         if has(r'\bjuno\b'): return 'Juno'
         if has(r'georgie'): return 'Georgie'   # Drea 19 Dec
+        if has(r'quincy'): return 'Quincy'     # Drea 22 Dec
+        if has(r'camper ?suit'): return 'Camper Suit'   # Drea 22 Dec: camper suits are rompers now
         return ''
     if style=='Zipsuit/Onesie':
         # Dec 2026: Nature Baby named styles first
