@@ -70,7 +70,7 @@ input:focus,select:focus{outline:none;border-color:var(--forest2)}
 .addbtn:disabled{background:#b9c4bc;cursor:not-allowed}
 .section-head{display:flex;align-items:center;justify-content:space-between;margin:36px 0 14px}
 .section-head h2{font-size:17px;color:var(--forest);font-weight:800}
-.list-actions{display:flex;gap:10px}
+.list-actions{display:flex;gap:10px;flex-wrap:wrap;justify-content:flex-end}
 .ghostbtn{
   padding:8px 14px;border:1.5px solid var(--line);border-radius:8px;background:#fff;color:var(--forest2);
   font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;transition:all .15s;
@@ -101,6 +101,14 @@ datalist{position:absolute}
     .addtrybtn{background:var(--gold);color:#2d495a;margin-right:10px}
     .addtrybtn:hover{background:#d59a3f}
     .trytag{display:inline-block;background:var(--gold);color:#2d495a;font-size:.62rem;font-weight:800;padding:1px 5px;border-radius:4px;vertical-align:middle;margin-left:4px;letter-spacing:.03em}
+    /* under the SWU minimum: becomes a Closet Cashout */
+    .undermin{margin-top:10px;padding:8px 10px;background:#cbcce5;border-radius:8px;line-height:1.35;color:#2d495a;font-size:.85rem}
+    .undermin b{display:block}
+    .ccotag{display:inline-block;background:#cbcce5;color:#2d495a;font-size:.68rem;font-weight:800;padding:2px 7px;border-radius:12px;white-space:nowrap}
+    .natag{display:inline-block;background:#f6dde1;color:#8a2f3d;font-size:.68rem;font-weight:800;padding:2px 7px;border-radius:12px;white-space:nowrap}
+    .grouprow td{background:var(--sagebg);font-weight:800;color:var(--forest);font-size:13px}
+    .nabox{display:none;margin-top:14px;padding:14px;border:1px solid #e3b9c1;border-radius:10px;background:#fdf4f5}
+    .naph{width:44px;height:44px;object-fit:cover;border-radius:6px;vertical-align:middle;margin-right:8px}
     /* number inputs: no spinner arrows (prevents accidental price nudges) */
     input[type=number]{-moz-appearance:textfield;appearance:textfield}
     input[type=number]::-webkit-outer-spin-button,input[type=number]::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
@@ -259,7 +267,30 @@ datalist{position:absolute}
       <button class="addbtn addtrybtn" id="addoverridebtn" style="display:none">＋ Add override price</button>
       <button class="addbtn addrrpbtn" id="addrrpbtn" style="display:none">＋ Add 30% off RRP price</button>
       <button class="addbtn addtrybtn" id="addtrybtn" style="display:none">＋ Add Try This price</button>
+      <button class="ghostbtn" id="nabtn">✕ Not accepted…</button>
       <button class="addbtn" id="addbtn" disabled>＋ Add to list</button>
+    </div>
+    <div class="nabox" id="nabox">
+      <div class="grid">
+        <div>
+          <label for="nareason">Why it isn’t accepted</label>
+          <select id="nareason"></select>
+        </div>
+        <div>
+          <label for="nanote">Note for the customer <span style="font-weight:500;text-transform:none;letter-spacing:0;color:var(--muted)">(optional)</span></label>
+          <input id="nanote" placeholder="e.g. mark on the front" autocomplete="off">
+        </div>
+        <div>
+          <label for="naphoto">Photo <span style="font-weight:500;text-transform:none;letter-spacing:0;color:var(--muted)">(optional, you can add it later in the Delivery Queue)</span></label>
+          <input id="naphoto" type="file" accept="image/*">
+        </div>
+      </div>
+      <div id="naprev" style="margin-top:8px"></div>
+      <div class="meta" id="nahint" style="margin-top:8px">Uses the brand, size and item name above. The customer sees the reason, note and photo on their My Sell With Us page once you send it.</div>
+      <div style="margin-top:12px;display:flex;justify-content:flex-end;gap:8px">
+        <button class="ghostbtn" id="nacancel">Cancel</button>
+        <button class="addbtn" id="naadd">Add as not accepted</button>
+      </div>
     </div>
   </div>
 
@@ -267,10 +298,13 @@ datalist{position:absolute}
     <h2>Pricing list</h2>
     <div class="list-actions">
       <button class="ghostbtn" id="csvbtn">Generate Shopify CSV</button>
+      <button class="ghostbtn" id="ccocsvbtn" style="display:none">Closet Cashout CSV</button>
+      <button class="ghostbtn" id="boxbtn" style="display:none">Save box result</button>
       <button class="ghostbtn" id="copybtn">Copy as table</button>
       <button class="ghostbtn" id="clearbtn">Clear all</button>
     </div>
   </div>
+  <div id="boxhint" class="meta" style="display:none;margin:-4px 0 12px"></div>
   <div id="listwrap"></div>
 
   <p class="foot">
@@ -1090,6 +1124,54 @@ function costPrice(salePrice,brand,cond,payout){
   return {cost: salePrice*(rate/100), rate};
 }
 
+// ---- Under the Sell With Us minimum (Drea, 23 Dec 2026) ----
+// Sell With Us items under $10 aren't profitable, so any item added below this
+// price (flaw or low value) isn't accepted for Sell With Us. It becomes a Closet
+// Cashout instead: the payout is worked out at Closet Cashout rates, it stays out
+// of the consignment CSV, and it goes on the purchase sheet in the box result.
+const SWU_MIN_PRICE = 10;
+function isUnderMin(p){ return p!=null && p>0 && p<SWU_MIN_PRICE; }
+const CCO_RATES = PRICING_DATA.cco_rates || {};
+// Copy of ccoRatePct in Closet_Cashout_Pricing_Tool.html: keep the two the same.
+function ccoRatePct(brand, style, desc, size, pkey, storeCredit){
+  const e=(desc||'').toLowerCase();
+  const st=(style||'');
+  const stl=st.toLowerCase();
+  const has=(s)=>e.indexOf(s)>=0;
+  const f=(size||'').toLowerCase().trim();
+  const yearPlus = /\by\b/.test(f)||/[0-9]y$/.test(f)||['12-18m','18-24m','12m','18m','24m'].includes(f);
+  const isFootwear = st==='Footwear'||has('shoe')||has('sneaker')||has('trainer')||has('boot');
+  let base;
+  if(brand==='Nature Baby'){ base=yearPlus?0.4:0.3; }
+  else if(brand==='Bonds'){
+    if(has('pj set')||stl.indexOf('pj set')>=0) base=0.3;
+    else if((has('wondersuit')||stl.indexOf('wondersuit')>=0||has('ws'))&&yearPlus) base=0.3;
+    else base=0.2;
+  }
+  else if(brand==='Mum 2 Mum'){ base = has('rain')?0.3 : ((has('sleep')||has('swaddle')||has('pj'))?0.2:0.3); }
+  else if(brand==='Cry Wolf'||brand==='Crywolf'){ base=(st==='Jacket'||has('rain')||has('gumboot'))?0.4:0.3; }
+  else if(brand==='Carhartt'){ base=(st==='Overalls'||st==='Jacket'||has('overall')||has('jacket'))?0.4:0.2; }
+  else if(brand==='OshKosh'){ base=(st==='Overalls'||has('overall'))?0.4:0.1; }
+  else if(brand==='The North Face'){ base=(st==='Jacket'||has('jacket'))?0.4:0.3; }
+  else if(brand==='Timberland'){ base=isFootwear?0.3:0.2; }
+  else if(brand==='Jordan'){ base=isFootwear?0.4:0.2; }
+  else if(brand==='Adidas'){ base=isFootwear?0.3:0.2; }
+  else if(brand==='Converse'){ base=(isFootwear||has('crib')||has('hi top')||has('lo top')||has('ctas'))?0.3:0.1; }
+  else if(brand==='Nike'){ base=(isFootwear||has('air max')||has('air force'))?0.3:0.2; }
+  else if(brand==='Peter Alexander'){ base=(has('pj set')||has('pj suit')||has('pyjama'))?0.3:0.2; }
+  else if(pkey){ base = CCO_RATES[pkey]!=null?CCO_RATES[pkey]:(CCO_RATES[brand]!=null?CCO_RATES[brand]:0.1); }
+  else { base = CCO_RATES[brand]!=null?CCO_RATES[brand]:0.1; }
+  let pct = Math.round(base*100);
+  if(storeCredit) pct += 10;
+  return pct;
+}
+// CCO payout for an item at this price. Sets use the lowest % among the pieces.
+function ccoPayout(price,it){
+  const st=it.components&&it.components.length?it.components.map(c=>c.style):[it.style];
+  const pct=Math.min(...st.map(x=>ccoRatePct(it.brand,x,it.descname,it.size,it.pkey,it.payout==='credit')));
+  return {cost:Math.round(price*(pct/100)*100)/100, rate:pct};
+}
+
 let current=null;
 let sizeTags=[];
 let lastSizeForTags='';
@@ -1157,7 +1239,7 @@ function refresh(){
   const el=$('result');
   // Consignor name is required before the tool can be used.
   if(!consignorReq){
-    current=null;
+    current=null; setAddLabels();
     el.className='result empty';
     el.innerHTML='Enter a <strong>Consignor name</strong> (below) to start pricing.';
     $('addbtn').disabled=true; $('addtrybtn').disabled=true; $('addtrybtn').style.display='none';
@@ -1172,7 +1254,7 @@ function refresh(){
   const setPieces=isSet?setComps.filter(c=>c.style).map(c=>({...c})):[];
   const needSet=isSet&&setPieces.length<2;
   if(!brand||!style||!cond||needSet){
-    current=null;
+    current=null; setAddLabels();
     el.className='result empty';
     el.innerHTML=(needSet&&brand)?'Pick at least <strong>2 pieces</strong> for this matching set to see a suggested price.':'Fill in brand, style, size &amp; condition to see a suggested price.';
     $('addbtn').disabled=true; $('addtrybtn').disabled=true; $('addtrybtn').style.display='none';
@@ -1197,7 +1279,7 @@ function refresh(){
   // lookup, only the "commit this item" actions are gated.
   const reqFieldsOk = !!descname && sizeTags.length>0;
   $('reqFieldsHint').style.display = reqFieldsOk ? 'none' : 'block';
-  current={brand,style,substyle,tog,fireLabel:fireLabelValue(),size,cond:(isSet?worstCondOf(setPieces):cond),payout,descname,rrp,condfree,consignor,fabric,collection,
+  current={pkey,brand,style,substyle,tog,fireLabel:fireLabelValue(),size,cond:(isSet?worstCondOf(setPieces):cond),payout,descname,rrp,condfree,consignor,fabric,collection,
            components:(isSet?setPieces.map(c=>({style:c.style,substyle:c.substyle,tog:c.tog,cond:c.cond})):null),
            sizeTags:sizeTags.slice(),cost:cp?cp.cost:null,rate:cp?cp.rate:null,...r};
   delete current.parts; delete current.partial;
@@ -1227,12 +1309,16 @@ function refresh(){
   const ocEl=$('overrideCost');
   const payoutLbl = payout==='credit' ? 'Store credit' : 'Cash payout';
   if(current.overridePrice!=null){
-    ocEl.innerHTML = ovCostObj
+    const ovCco = isUnderMin(ovNum) ? ccoPayout(ovNum,current) : null;
+    ocEl.innerHTML = ovCco
+      ? `Under ${fmt(SWU_MIN_PRICE)}: Closet Cashout, pays <strong>${fmt(ovCco.cost)}</strong> <span style="opacity:.7">(${ovCco.rate}%)</span>`
+      : ovCostObj
       ? `${payoutLbl}: <strong>${fmt(ovCostObj.cost)}</strong> <span style="opacity:.7">(${ovCostObj.rate}%)</span>`
       : `Set brand rate to see cost`;
   } else { ocEl.innerHTML=''; }
   $('addoverridebtn').style.display = (current.overridePrice!=null) ? 'inline-block' : 'none';
   $('addoverridebtn').disabled = (current.overridePrice==null) || !reqFieldsOk;
+  setAddLabels();
   const cm=confMeta[r.conf];
   const rrp30Block = rrp30Price!=null
     ? `<div class="rrp30"><span class="rrp30-label">30% off RRP</span> <span class="rrp30-price">${fmt(rrp30Price)}</span>${rrp30Obj?`<span class="rrp30-cost">${payoutLbl} ${fmt(rrp30Obj.cost)} <span style="opacity:.7">(${rrp30Obj.rate}%)</span></span>`:''}<div class="rrp30-why">${esc(effCond)} pricing standard · RRP ${fmt(rrpNum)} less 30%${r.price!=null?(r.price>rrp30Price?' · sales history ('+fmt(r.price)+') is above this':(r.price<rrp30Price?' · sales history ('+fmt(r.price)+') is below this':'')):''}</div></div>`
@@ -1298,13 +1384,20 @@ function refresh(){
     const ttBlock = ttPrice
       ? `<div class="trythis"><span class="trythis-arrow">↑</span> <span class="trythis-label">Try This</span> <span class="trythis-price">${fmt(ttPrice)}</span>${ttCostObj?`<span class="trythis-cost">${payoutLabel} ${fmt(ttCostObj.cost)} <span style="opacity:.7">(${ttCostObj.rate}%)</span></span>`:''}<div class="trythis-why">${ttWhy}</div></div>`
       : '';
-    const costBlock = cp
+    const under = isUnderMin(r.price) ? ccoPayout(r.price,current) : null;
+    const underBlock = under
+      ? `<div class="undermin"><b>Under ${fmt(SWU_MIN_PRICE)}: not accepted for Sell With Us</b>It goes on a Closet Cashout purchase sheet instead. Closet Cashout ${payout==='credit'?'store credit':'cash'} payout: <strong>${fmt(under.cost)}</strong> (${under.rate}%).</div>`
+      : '';
+    const costBlock = under
+      ? `<div style="margin-top:4px"><div class="price-label">Closet Cashout payout <span style="color:var(--muted)">(${under.rate}%)</span></div><div class="price-big" style="font-size:1.5rem">${fmt(under.cost)}</div></div>`
+      : cp
       ? `<div style="margin-top:4px"><div class="price-label">${payoutLabel} <span style="color:var(--muted)">(${cp.rate}%)</span></div><div class="price-big" style="font-size:1.5rem">${fmt(cp.cost)}</div></div>`
       : `<div style="margin-top:4px"><div class="price-label">${payoutLabel}</div><div class="meta">Set brand rate to see cost</div></div>`;
     el.innerHTML=`<div><div class="price-label">Suggested listing</div><div class="price-big">${fmt(r.price)}</div>${costBlock}</div>
       <div><span class="confidence ${cm.cls}">${cm.txt}</span>
-      <div class="meta" style="margin-top:8px">${basisLine}</div>${partsBlock}${rrp30Block}${ttBlock}</div>`;
+      <div class="meta" style="margin-top:8px">${basisLine}</div>${underBlock}${partsBlock}${rrp30Block}${ttBlock}</div>`;
   }
+  setAddLabels();
   $('addbtn').disabled=!reqFieldsOk;
   $('addrrpbtn').disabled=!(current.rrp30Price&&reqFieldsOk);
   $('addrrpbtn').style.display=current.rrp30Price?'inline-block':'none';
@@ -1370,27 +1463,39 @@ renderSizeTags();
 let list=[];
 function renderList(){
   const w=$('listwrap');
+  const nCco=list.filter(it=>it.cco).length, nNa=list.filter(it=>it.na).length;
+  $('ccocsvbtn').style.display=nCco?'inline-block':'none';
+  $('boxbtn').style.display=nCco||nNa?'inline-block':'none';
+  $('boxhint').style.display=nCco||nNa?'block':'none';
+  $('boxhint').innerHTML='<strong>Save box result</strong>, then add that file in the Delivery Queue (SWU payouts). It makes the Closet Cashout purchase sheet and shows these items on their My Sell With Us page.';
   if(list.length===0){ w.innerHTML='<div class="list-empty">No items yet. Look one up above and hit “Add to list”.</div>'; return; }
-  let total=0, totalCost=0;
-  let rows=list.map((it,i)=>{
-    if(it.price) total+=it.price;
-    if(it.cost!=null) totalCost+=it.cost;
+  // Three groups: Sell With Us, Closet Cashout (under the minimum) and not accepted.
+  const rowHtml=(it,i)=>{
     const cm=confMeta[it.conf];
     const payTag = it.payout==='credit' ? 'credit' : 'cash';
     const costCell = it.cost!=null ? `${fmt(it.cost)} <span style="color:var(--muted);font-size:.8em">${payTag} ${it.rate}%</span>` : '—';
+    const status = it.na ? `<span class="natag">Not accepted</span>` : it.cco ? `<span class="ccotag">Closet Cashout</span>`
+      : `<span class="pill ${cm.cls}">${cm.txt.replace('✓ ','').replace('⚠ ','')}</span>`;
+    const why = it.na ? `<div class="meta">${it.naPhoto?'<img class="naph" src="'+it.naPhoto+'" alt="Photo">':''}${esc([it.naReason,it.naNote].filter(Boolean).join(': '))}${it.naPhoto?'':' · no photo'}</div>` : '';
     return `<tr${i===editIndex?' class="editing"':(i===dupFlash?' class="justdup"':'')}>
-      <td>${esc(it.brand)}</td><td>${esc(it.style)}</td><td>${esc(subTxt(it)||'—')}</td><td>${esc(it.size||'—')}</td><td>${esc(condLabel(it))}</td>
+      <td>${esc(it.brand||'—')}${it.na?`<div class="meta">${esc(it.descname||'')}</div>`:''}</td><td>${esc(it.style||'—')}${why}</td><td>${esc(subTxt(it)||'—')}</td><td>${esc(it.size||'—')}</td><td>${it.na?'—':esc(condLabel(it))}</td>
       <td class="num">${it.price?fmt(it.price):'—'}${it.isTry?' <span class="trytag">TRY</span>':''}${it.isRrp30?' <span class="trytag">RRP</span>':''}</td>
       <td class="num">${costCell}</td>
-      <td><span class="pill ${cm.cls}">${cm.txt.replace('✓ ','').replace('⚠ ','')}</span></td>
+      <td>${status}</td>
       <td style="text-align:center;white-space:nowrap"><button class="editbtn" data-e="${i}" title="Edit this line">✎</button><button class="dupbtn" data-d="${i}" title="Duplicate this line (copy appears just below)">⧉</button><button class="del" data-i="${i}" title="Remove">×</button></td>
     </tr>`;
-  }).join('');
+  };
+  const grp=(f)=>list.map((it,i)=>[it,i]).filter(x=>f(x[0]));
+  const swu=grp(it=>!it.cco&&!it.na), ccos=grp(it=>it.cco), nas=grp(it=>it.na);
+  const sum=(g,k)=>g.reduce((t,x)=>t+(x[0][k]||0),0), n=g=>g.length+' item'+(g.length===1?'':'s');
+  const head=t=>`<tr class="grouprow"><td colspan="9">${t}</td></tr>`;
+  const tot=(t,g)=>`<tr class="totalrow"><td colspan="5">${t} (${n(g)})</td><td class="num">${fmt(sum(g,'price'))}</td><td class="num">${fmt(sum(g,'cost'))}</td><td colspan="2"></td></tr>`;
+  const split=ccos.length||nas.length, body=g=>g.map(x=>rowHtml(x[0],x[1])).join('');
   w.innerHTML=`<table><thead><tr>
-      <th>Brand</th><th>Style</th><th>Sub-style</th><th>Size</th><th>Condition</th><th class="num">Suggested</th><th class="num">Payout</th><th>Confidence</th><th></th>
-    </tr></thead><tbody>${rows}
-    <tr class="totalrow"><td colspan="5">Total (${list.length} item${list.length===1?'':'s'})</td>
-    <td class="num">${fmt(total)}</td><td class="num">${fmt(totalCost)}</td><td colspan="2"></td></tr>
+      <th>Brand</th><th>Style</th><th>Sub-style</th><th>Size</th><th>Condition</th><th class="num">Suggested</th><th class="num">Payout</th><th>${split?'Status':'Confidence'}</th><th></th>
+    </tr></thead><tbody>${split&&swu.length?head('Sell With Us'):''}${body(swu)}${swu.length?tot(split?'Sell With Us total':'Total',swu):''}
+    ${ccos.length?head('Closet Cashout: under '+fmt(SWU_MIN_PRICE)+', not accepted for Sell With Us')+body(ccos)+tot('Closet Cashout total',ccos):''}
+    ${nas.length?head('Not accepted: '+n(nas))+body(nas):''}
     </tbody></table>`;
   w.querySelectorAll('.del').forEach(b=>b.addEventListener('click',e=>{
     const i=+e.currentTarget.dataset.i;
@@ -1445,13 +1550,19 @@ function resetForm(){
 // Editing loads the whole line (including any manual override price, size tags
 // and set pieces) back into the form above; the add buttons turn into "Update"
 // buttons and the line is replaced in place, keeping its position in the list.
+// Button wording: says "Closet Cashout" when that price is under the SWU minimum.
+function setAddLabels(){
+  const on=editIndex>=0, c=current||{};
+  const lab=(price,add,upd)=> isUnderMin(price) ? (on?'✓ Update as Closet Cashout ':'＋ Add as Closet Cashout ')+fmt(price) : (on?upd:add);
+  $('addbtn').textContent = lab(c.price,'＋ Add to list','✓ Update line');
+  $('addtrybtn').textContent = lab(c.tryPrice,'＋ Add Try This price','✓ Update with Try This price');
+  $('addoverridebtn').textContent = lab(c.overridePrice,'＋ Add override price','✓ Update with override price');
+  $('addrrpbtn').textContent = lab(c.rrp30Price,'＋ Add 30% off RRP price','✓ Update with 30% off RRP price');
+}
 function setEditUI(on){
   $('editBanner').style.display = on?'flex':'none';
   $('canceleditbtn').style.display = on?'inline-block':'none';
-  $('addbtn').textContent = on?'✓ Update line':'＋ Add to list';
-  $('addtrybtn').textContent = on?'✓ Update with Try This price':'＋ Add Try This price';
-  $('addoverridebtn').textContent = on?'✓ Update with override price':'＋ Add override price';
-  $('addrrpbtn').textContent = on?'✓ Update with 30% off RRP price':'＋ Add 30% off RRP price';
+  setAddLabels();
   if(on && list[editIndex]){
     const it=list[editIndex];
     $('editBannerText').textContent='Editing line '+(editIndex+1)+' — '+[it.brand,it.descname].filter(Boolean).join(' ');
@@ -1481,8 +1592,10 @@ function commitItem(variant){
     if(current.price==null) return;
     item={...current};
   }
+  if(isUnderMin(item.price)){ const c=ccoPayout(item.price,item); item.cco=true; item.cost=c.cost; item.rate=c.rate; }
   item.rateIdx=$('rate').selectedIndex;   // remember which brand-rate option was picked (for editing later)
   if(editIndex>=0) list[editIndex]=item; else list.push(item);
+  openNa(false);
   exitEditMode();
   renderList();
   resetForm();
@@ -1520,11 +1633,48 @@ function startEdit(i){
   $('collection').value=it.collection||'';
   $('override').value=(it.isOverride && it.price!=null)?it.price:'';
   $('payout').value=it.payout||'cash'; $('consignor').value=it.consignor||'';
+  openNa(!!it.na);
+  if(it.na){ $('nareason').value=it.naReason||''; $('nanote').value=it.naNote||''; naPhoto=it.naPhoto||''; showNaPhoto(); }
   refresh();
   setEditUI(true);
   renderList();
   document.querySelector('.lookup-card').scrollIntoView({behavior:'smooth',block:'start'});
 }
+// ---- Not accepted items (Drea, 23 Dec 2026) ----
+// Listed with a reason and photo so the customer can see them on My Sell With Us.
+const NA_REASONS=['Stains or marks','Holes or damage','Pilling or heavy wear','Fading','Missing or broken part','Storage odour','Brand not on our accepted list','Size not accepted','Not in season','Other'];
+$('nareason').innerHTML='<option value="">Choose…</option>'+NA_REASONS.map(x=>'<option>'+x+'</option>').join('');
+let naPhoto='';
+// Small JPEG, so all the photos fit on the customer's page.
+async function shrinkPhoto(file){
+  const url=URL.createObjectURL(file);
+  try{
+    const img=new Image(); img.src=url; await img.decode();
+    const k=Math.min(1,480/Math.max(img.naturalWidth,img.naturalHeight));
+    const cv=document.createElement('canvas'); cv.width=Math.max(1,Math.round(img.naturalWidth*k)); cv.height=Math.max(1,Math.round(img.naturalHeight*k));
+    const g=cv.getContext('2d'); g.fillStyle='#fff'; g.fillRect(0,0,cv.width,cv.height); g.drawImage(img,0,0,cv.width,cv.height);
+    let q=.72, out=cv.toDataURL('image/jpeg',q); while(out.length>42000&&q>.35){ q-=.1; out=cv.toDataURL('image/jpeg',q); }
+    return out;
+  } finally { URL.revokeObjectURL(url); }
+}
+function showNaPhoto(){ $('naprev').innerHTML=naPhoto?'<img class="naph" src="'+naPhoto+'" alt="Photo of the item"><button class="ghostbtn" id="naphrm">Remove photo</button>':''; if(naPhoto) $('naphrm').addEventListener('click',()=>{ naPhoto=''; $('naphoto').value=''; showNaPhoto(); }); }
+function openNa(on){ $('nabox').style.display=on?'block':'none'; if(!on){ naPhoto=''; $('naphoto').value=''; $('nareason').value=''; $('nanote').value=''; showNaPhoto(); $('nareason').style.borderColor=''; } }
+$('nabtn').addEventListener('click',()=>{ const open=$('nabox').style.display!=='block'; openNa(open); if(open){ $('nanote').value=$('condfree').value.trim(); $('nareason').focus(); } });
+$('nacancel').addEventListener('click',()=>openNa(false));
+$('naphoto').addEventListener('change',async e=>{ const f=e.target.files&&e.target.files[0]; if(!f) return; try{ naPhoto=await shrinkPhoto(f); showNaPhoto(); }catch(err){ alert('That photo could not be opened. Try a JPG or PNG.'); e.target.value=''; } });
+$('naadd').addEventListener('click',()=>{
+  const v=id=>$(id).value.trim(); const miss=[];
+  if(!v('consignor')) miss.push('Consignor name'); if(!v('brand')&&!v('descname')) miss.push('Brand or Item name'); if(!v('nareason')) miss.push('Why it isn’t accepted');
+  if(v('nareason')==='Other'&&!v('nanote')) miss.push('Note (say why)');
+  if(miss.length){ alert('Please fill in: '+miss.join(', ')); return; }
+  const style=joinFabric($('style').value,$('knitmer').value);
+  const item={na:true, brand:canonBrand(v('brand')), style, substyle:$('substyle').value, tog:$('tog').value, size:v('size'), cond:$('cond').value, payout:$('payout').value,
+    descname:v('descname'), rrp:v('rrp'), condfree:v('condfree'), consignor:v('consignor'), fabric:v('fabric'), collection:$('collection').value, sizeTags:sizeTags.slice(),
+    components:isSetStyle(style)?setComps.filter(c=>c.style).map(c=>({...c})):null,
+    price:null, cost:null, rate:null, conf:'none', naReason:v('nareason'), naNote:v('nanote'), naPhoto, rateIdx:$('rate').selectedIndex};
+  if(editIndex>=0) list[editIndex]=item; else list.push(item);
+  openNa(false); exitEditMode(); renderList(); resetForm();
+});
 $('addbtn').addEventListener('click',()=>commitItem('suggested'));
 $('addtrybtn').addEventListener('click',()=>commitItem('try'));
 $('addoverridebtn').addEventListener('click',()=>commitItem('override'));
@@ -1534,7 +1684,7 @@ document.querySelectorAll('input[type=number]').forEach(inp=>{
   inp.addEventListener('wheel',()=>{ if(document.activeElement===inp) inp.blur(); },{passive:true});
   inp.addEventListener('keydown',e=>{ if(e.key==='ArrowUp'||e.key==='ArrowDown') e.preventDefault(); });
 });
-$('canceleditbtn').addEventListener('click',()=>{ exitEditMode(); renderList(); resetForm(); });
+$('canceleditbtn').addEventListener('click',()=>{ openNa(false); exitEditMode(); renderList(); resetForm(); });
 $('clearbtn').addEventListener('click',()=>{
   if(list.length&&confirm('Clear all items from the list?')){
     const wasEditing=editIndex>=0;
@@ -1885,8 +2035,11 @@ function buildBody(it){
   if(fabric)  p.push(`<p>🧵 <strong>FABRIC:</strong> ${fabric}</p>`);
   return p.join('');
 }
-$('csvbtn').addEventListener('click',()=>{
-  if(!list.length){ alert('Add some items to the list first.'); return; }
+// which = 'swu': consignment items. which = 'cco': the under-minimum items, listed the
+// same way the Closet Cashout tool lists them (SKU CC, no SWU tag, cost = CCO payout).
+function exportCsv(which,btnId){
+  const cco=which==='cco', items=list.filter(it=>!it.na&&!!it.cco===cco);
+  if(!items.length){ alert(list.length?'There are no Sell With Us items in the list.':'Add some items to the list first.'); return; }
   // Shopify product-import columns
   const cols=['Handle','Title','Body (HTML)','Vendor','Product Category','Type','Tags','Published',
     'Option1 Name','Option1 Value','Variant SKU','Variant Inventory Tracker',
@@ -1896,20 +2049,20 @@ $('csvbtn').addEventListener('click',()=>{
     'SEO Title','SEO Description','Image Src','Image Position'];
   const seen={};
   const lines=[cols.join(',')];
-  list.forEach(it=>{
+  items.forEach(it=>{
     const title=buildTitle(it);
     let handle=handleFrom(title)||('item-'+Math.random().toString(36).slice(2,8));
     if(seen[handle]){ seen[handle]++; handle=handle+'-'+seen[handle]; } else { seen[handle]=1; }
     const body=buildBody(it);
     // Tags: New Arrivals + collection + SWU consignor + the item's size tags
-    const tags=['New Arrivals', it.collection, swuTag(it.consignor)]
+    const tags=['New Arrivals', it.collection, cco?'':swuTag(it.consignor)]
       .concat(it.sizeTags||[])
       .filter(Boolean).join(', ');
     const price=it.price!=null?Number(it.price).toFixed(2):'';
     const costItem=it.cost!=null?Number(it.cost).toFixed(2):'';
     const row=[
       handle, title, body, stripBrackets(it.brand), shopifyCategory(it.style,it.substyle), websiteType(it.style,it.substyle), tags, 'FALSE',
-      'Title','Default Title','consignment','shopify','1',
+      'Title','Default Title',cco?'CC':'consignment','shopify','1',
       'deny','manual', price,
       costItem,
       'TRUE','TRUE','draft',
@@ -1922,17 +2075,39 @@ $('csvbtn').addEventListener('click',()=>{
   const blob=new Blob([csv],{type:'text/csv;charset=utf-8;'});
   const url=URL.createObjectURL(blob);
   const a=document.createElement('a');
-  a.href=url; a.download=exportBaseName((list.find(it=>it.consignor)||{}).consignor||$('consignor').value)+'.csv';
+  a.href=url; a.download=exportBaseName((list.find(it=>it.consignor)||{}).consignor||$('consignor').value)+(cco?' CCO':'')+'.csv';
   document.body.appendChild(a); a.click(); document.body.removeChild(a);
   setTimeout(()=>URL.revokeObjectURL(url),1500);
-  const b=$('csvbtn');const o=b.textContent;b.textContent='CSV downloaded ✓';setTimeout(()=>b.textContent=o,1600);
+  const b=$(btnId);const o=b.textContent;b.textContent='CSV downloaded ✓';setTimeout(()=>b.textContent=o,1600);
+}
+$('csvbtn').addEventListener('click',()=>exportCsv('swu','csvbtn'));
+$('ccocsvbtn').addEventListener('click',()=>exportCsv('cco','ccocsvbtn'));
+
+// ---- Box result ----
+// One small file the Delivery Queue reads. Nothing reaches the customer from here.
+function itemName(it){ return [stripBrackets(it.brand),it.descname||(it.na?subTxt(it)||it.style:'')].filter(Boolean).join(' '); }
+$('boxbtn').addEventListener('click',()=>{
+  const cco=list.filter(it=>it.cco), na=list.filter(it=>it.na); if(!cco.length&&!na.length) return;
+  const names=Array.from(new Set(list.map(it=>swuTag(it.consignor)).filter(Boolean)));
+  if(names.length>1){ alert('This list has items for more than one consignor ('+names.join(', ')+'). Save one consignor at a time.'); return; }
+  const pays=Array.from(new Set(cco.map(it=>it.payout)));
+  if(pays.length>1){ alert('Some Closet Cashout items are set to cash and some to store credit. Make them the same first.'); return; }
+  const who=(list.find(it=>it.consignor)||{}).consignor||'';
+  const out={app:'swu-box-result', v:1, savedAt:new Date().toISOString(), consignor:who, tag:swuTag(who), payout:pays[0]||$('payout').value, minPrice:SWU_MIN_PRICE,
+    accepted:list.length-cco.length-na.length,
+    cco:cco.map(it=>({title:itemName(it), size:it.size||'', cond:it.cond||'', note:it.condfree||'', price:it.price, pct:it.rate, payout:it.cost})),
+    notAccepted:na.map(it=>({title:itemName(it), size:it.size||'', reason:it.naReason, note:it.naNote||'', photo:it.naPhoto||''}))};
+  const url=URL.createObjectURL(new Blob([JSON.stringify(out)],{type:'application/json'}));
+  const a=document.createElement('a'); a.href=url; a.download=exportBaseName(who)+' box result.json';
+  document.body.appendChild(a); a.click(); document.body.removeChild(a); setTimeout(()=>URL.revokeObjectURL(url),1500);
+  const b=$('boxbtn'), o=b.textContent; b.textContent='Saved ✓'; setTimeout(()=>b.textContent=o,1600);
 });
 $('copybtn').addEventListener('click',()=>{
   if(!list.length){return;}
-  let txt='Brand\tStyle\tSub-style\tSize\tCondition\tSuggested\tPayout type\tRate %\tPayout $\n';
+  let txt='Brand\tStyle\tSub-style\tSize\tCondition\tSuggested\tPayout type\tRate %\tPayout $\tService\n';
   list.forEach(it=>{
     const pt = it.payout==='credit'?'Store credit':'Cash';
-    txt+=`${it.brand}\t${it.style}\t${subTxt(it)}\t${it.size||''}\t${condLabel(it)}\t${it.price?it.price.toFixed(2):''}\t${pt}\t${it.rate??''}\t${it.cost!=null?it.cost.toFixed(2):''}\n`;
+    txt+=`${it.brand}\t${it.style}\t${subTxt(it)}\t${it.size||''}\t${condLabel(it)}\t${it.price?it.price.toFixed(2):''}\t${pt}\t${it.rate??''}\t${it.cost!=null?it.cost.toFixed(2):''}\t${it.na?'Not accepted: '+[it.naReason,it.naNote].filter(Boolean).join(': '):it.cco?'Closet Cashout':'Sell With Us'}\n`;
   });
   navigator.clipboard.writeText(txt).then(()=>{
     const b=$('copybtn');const o=b.textContent;b.textContent='Copied ✓';setTimeout(()=>b.textContent=o,1400);
