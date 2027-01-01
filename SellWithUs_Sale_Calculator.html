@@ -82,6 +82,14 @@ input:focus,select:focus{outline:none;border-color:var(--forest2)}
       </div>
     </div>
 
+    <div id="bookedRow" class="rate-row">
+      <label for="booked">When did they book?</label>
+      <select id="booked">
+        <option value="old">Current consignment (old rates)</option>
+        <option value="new">New booking (new rates)</option>
+      </select>
+    </div>
+
     <div id="rateRow" class="rate-row">
       <label for="variant">Brand rate · pick the range</label>
       <select id="variant"></select>
@@ -112,8 +120,21 @@ input:focus,select:focus{outline:none;border-color:var(--forest2)}
 // Brand rates come from the central pricing_data.json (the same file the Sell With Us / Closet Cashout
 // pricing tools use), so adding a brand there updates this calculator too. Nothing to edit in this file.
 // If the pricing file is re-uploaded in Shopify, update the ?v= number below to match the tools.
-const PRICING_URL = "https://cdn.shopify.com/s/files/1/0574/0023/0062/files/pricing_data_1.json?v=1798791463";
+const PRICING_URL = "https://cdn.shopify.com/s/files/1/0574/0023/0062/files/pricing_data_1.json?v=1798791772";
 let BRAND_RATES = {};
+let OLD_RATES = {}, NEW_RATES = {};
+// ---- Old vs new Sell With Us payouts ----
+// brand_rates = the rates current consignments agreed to. new_booking_rates = changes that only
+// apply to consignments booked after the change, e.g. {"hux":40,"bonds":{"Wondersuits & PJ sets":40}}.
+function ratesForNewBookings(base, changes){
+  const out = JSON.parse(JSON.stringify(base));
+  for(const [k,c] of Object.entries(changes)){
+    const e = out[k]; if(!e) continue;
+    if(typeof c==='number') e.rate = c;
+    else if(e.variants) e.variants.forEach(v=>{ if(c[v.label]!=null) v.rate = c[v.label]; });
+  }
+  return out;
+}
 
 // Build a flat searchable list of {display, key, variants:[{label,rate}]} (filled once the pricing data loads)
 let BRANDS = [];
@@ -188,6 +209,15 @@ function refreshVariants(){
   }
 }
 $('variant').addEventListener('change',calc);
+$('booked').addEventListener('change',()=>{
+  const vi=$('variant').value;
+  BRAND_RATES = $('booked').value==='new' ? NEW_RATES : OLD_RATES;
+  buildBrands();
+  if(activeBrand) activeBrand = BRANDS.find(b=>b.key===activeBrand.key) || null;
+  refreshVariants();
+  if(vi) $('variant').value=vi;
+  calc();
+});
 ['price','payout','cond'].forEach(id=>$(id).addEventListener('input',calc));
 $('cond').addEventListener('change',calc);
 $('payout').addEventListener('change',calc);
@@ -258,6 +288,10 @@ function calc(){
     .then(data=>{
       BRAND_RATES=data.brand_rates||{};
       if(!Object.keys(BRAND_RATES).length) throw new Error('no brand_rates in pricing data');
+      OLD_RATES = BRAND_RATES;
+      const changes = data.new_booking_rates||{};
+      NEW_RATES = ratesForNewBookings(OLD_RATES, changes);
+      $('bookedRow').classList.toggle('show', Object.keys(changes).length>0);
       buildBrands();
       bar.remove(); $('brand').disabled=false; $('brand').focus();
     })

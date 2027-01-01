@@ -568,6 +568,7 @@ if __name__=='__main__':
             if 'non' in lbl and 'core' in lbl: v['pkey']='Seed non-core'
             elif 'core' in lbl or 'logo' in lbl: v['pkey']='Seed core logo'
     out['brand_rates']=br
+    if LIVE.get('new_booking_rates'): out['new_booking_rates']=copy.deepcopy(LIVE['new_booking_rates'])   # SWU rates for new bookings only
     json.dump(out,open(OUT,'w'),ensure_ascii=False,separators=(',',':'))
     import os
     json.dump(sorted(set(flags)),open(os.path.join(os.path.dirname(os.path.abspath(OUT)),'brand_flags.json'),'w'),ensure_ascii=False,indent=1)

@@ -247,6 +247,13 @@ datalist{position:absolute}
           <option value="credit">Store credit</option>
         </select>
       </div>
+      <div id="bookedWrap" style="display:none">
+        <label for="booked">When did they book?</label>
+        <select id="booked">
+          <option value="old">Current (old rates)</option>
+          <option value="new">New (new rates)</option>
+        </select>
+      </div>
       <div>
         <label for="consignor">Consignor name <span style="color:var(--pink);font-weight:700">*</span> <span style="font-weight:500;text-transform:none;letter-spacing:0;color:var(--muted)">(required · → SWU tag)</span></label>
         <input id="consignor" placeholder="e.g. Jane Smith" autocomplete="off">
@@ -301,7 +308,23 @@ const round50=n=>{
 // Brand autocomplete — filters the ACCEPTED-BRANDS list as you type.
 // Custom (not native datalist) so filtering is reliable across browsers,
 // including brands with "&" in the name.
-const ACCEPTED_BRANDS = Object.values(PRICING_DATA.brand_rates||{})
+// ---- Old vs new Sell With Us payouts ----
+// brand_rates = the rates current consignments agreed to. new_booking_rates = changes that only
+// apply to consignments booked after the change, e.g. {"hux":40,"bonds":{"Wondersuits & PJ sets":40}}.
+function ratesForNewBookings(base, changes){
+  const out = JSON.parse(JSON.stringify(base));
+  for(const [k,c] of Object.entries(changes)){
+    const e = out[k]; if(!e) continue;
+    if(typeof c==='number') e.rate = c;
+    else if(e.variants) e.variants.forEach(v=>{ if(c[v.label]!=null) v.rate = c[v.label]; });
+  }
+  return out;
+}
+const OLD_RATES = PRICING_DATA.brand_rates || {};
+const NEW_RATES = ratesForNewBookings(OLD_RATES, PRICING_DATA.new_booking_rates||{});
+$('bookedWrap').style.display = Object.keys(PRICING_DATA.new_booking_rates||{}).length ? '' : 'none';
+const swuRates = () => $('booked').value==='new' ? NEW_RATES : OLD_RATES;
+const acceptedBrands = () => Object.values(swuRates())
   .map(e=>({name:e.display, rate:e.variants?null:e.rate}))
   .filter(b=>b.name)
   .sort((a,b)=>a.name.localeCompare(b.name));
@@ -321,10 +344,10 @@ const ACCEPTED_BRANDS = Object.values(PRICING_DATA.brand_rates||{})
   }
   function filter(){
     const q=input.value.trim().toLowerCase();
-    if(!q){ render(ACCEPTED_BRANDS.slice()); return; }   // show all when focused empty
+    if(!q){ render(acceptedBrands()); return; }   // show all when focused empty
     // match: starts-with first, then contains
     const starts=[], contains=[];
-    for(const b of ACCEPTED_BRANDS){
+    for(const b of acceptedBrands()){
       const n=b.name.toLowerCase();
       if(n.startsWith(q)) starts.push(b);
       else if(n.includes(q)) contains.push(b);
@@ -1030,7 +1053,6 @@ const confMeta={
 };
 
 // ---- payout / cost price ----
-const BRAND_RATES = PRICING_DATA.brand_rates || {};
 const FULL_RATE_CONDS = ['BNWT','BNWOT','Like New','EUC'];   // no penalty
 const FLAW_PENALTY = 20;                                     // pts off for VGUC/GUC/Play
 function normBrand(s){
@@ -1039,7 +1061,7 @@ function normBrand(s){
 }
 // returns {variants:[{label,rate,maybe,note}], matched:bool, display}
 function brandRateInfo(brand){
-  const e = BRAND_RATES[normBrand(brand)];
+  const e = swuRates()[normBrand(brand)];
   if(!e) return {matched:false, variants:[{label:'', rate:null}]};
   if(e.variants) return {matched:true, display:e.display, note:e.note, variants:e.variants};
   return {matched:true, display:e.display, note:e.note, variants:[{label:'', rate:e.rate}]};
@@ -1197,7 +1219,7 @@ function refresh(){
   // lookup, only the "commit this item" actions are gated.
   const reqFieldsOk = !!descname && sizeTags.length>0;
   $('reqFieldsHint').style.display = reqFieldsOk ? 'none' : 'block';
-  current={brand,style,substyle,tog,fireLabel:fireLabelValue(),size,cond:(isSet?worstCondOf(setPieces):cond),payout,descname,rrp,condfree,consignor,fabric,collection,
+  current={booked:$('booked').value,brand,style,substyle,tog,fireLabel:fireLabelValue(),size,cond:(isSet?worstCondOf(setPieces):cond),payout,descname,rrp,condfree,consignor,fabric,collection,
            components:(isSet?setPieces.map(c=>({style:c.style,substyle:c.substyle,tog:c.tog,cond:c.cond})):null),
            sizeTags:sizeTags.slice(),cost:cp?cp.cost:null,rate:cp?cp.rate:null,...r};
   delete current.parts; delete current.partial;
@@ -1314,6 +1336,12 @@ function refresh(){
 ['brand','style','substyle','tog','fire','fireColour','size','cond','payout','rate','descname','rrp','condfree','consignor','fabric','collection','override'].forEach(id=>{
   $(id).addEventListener('input',refresh);
   $(id).addEventListener('change',refresh);
+});
+// old or new payouts: rebuild the rate picker, keeping the range already picked
+$('booked').addEventListener('change',()=>{
+  const i=$('rate').selectedIndex; refreshRateOptions();
+  if(i>=0 && i<$('rate').options.length) $('rate').selectedIndex=i;
+  refresh();
 });
 // when style changes, rebuild the sub-style dropdown before refreshing
 $('style').addEventListener('change',()=>{ refreshSubstyleOptions(); refresh(); });
@@ -1459,7 +1487,7 @@ function setEditUI(on){
 }
 function exitEditMode(){
   editIndex=-1;
-  if(editBackup){ $('payout').value=editBackup.payout; $('consignor').value=editBackup.consignor; editBackup=null; }
+  if(editBackup){ $('payout').value=editBackup.payout; $('consignor').value=editBackup.consignor; $('booked').value=editBackup.booked; refreshRateOptions(); editBackup=null; }
   setEditUI(false);
 }
 function commitItem(variant){
@@ -1490,8 +1518,9 @@ function commitItem(variant){
 function startEdit(i){
   const it=list[i];
   if(!it) return;
-  if(editIndex<0) editBackup={payout:$('payout').value, consignor:$('consignor').value};
+  if(editIndex<0) editBackup={payout:$('payout').value, consignor:$('consignor').value, booked:$('booked').value};
   editIndex=i;
+  $('booked').value=it.booked||'old';
   $('brand').value=it.brand;
   refreshRateOptions();
   const rs=$('rate');
@@ -1943,7 +1972,7 @@ renderList();
 $('brand').focus();
 }
 
-const PRICING_URL = "https://cdn.shopify.com/s/files/1/0574/0023/0062/files/pricing_data_1.json?v=1798791463";
+const PRICING_URL = "https://cdn.shopify.com/s/files/1/0574/0023/0062/files/pricing_data_1.json?v=1798791772";
 const statusEl = document.createElement('div');
 statusEl.id = 'pdLoadStatus';
 statusEl.style.cssText = 'position:fixed;top:0;left:0;right:0;padding:10px 16px;text-align:center;font-family:sans-serif;font-size:14px;z-index:9999;background:#F4A853;color:#22322a;';
